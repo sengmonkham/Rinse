@@ -1,130 +1,6 @@
 {
-  "last_run_at": "2026-11-11T12:21:58+0530",
+  "last_run_at": "2026-12-06T20:30:24+0530",
   "runs": [
-    {
-      "at": "2026-10-22T16:48:31+0530",
-      "modality": "video",
-      "client": "in-process",
-      "ids": [
-        "ig-DeppmpCtSnZ"
-      ],
-      "passed": 1,
-      "failed": 0,
-      "errored": 0
-    },
-    {
-      "at": "2026-10-28T09:16:03+0530",
-      "modality": "image",
-      "client": "live https://senkmonkham-rinse-detector.hf.space",
-      "ids": [
-        "img-ai-fortnite",
-        "img-ai-guardian",
-        "img-ai-poster",
-        "img-ai-reel01_frame",
-        "img-ai-reel01_w0",
-        "img-ai-reel02_frame",
-        "img-ai-reel03_frame",
-        "img-ai-reel03_w0",
-        "img-ai-reel03_w1",
-        "img-ai-reel03_w2",
-        "img-ai-reel04_frame",
-        "img-real-flower_macro",
-        "img-real-flower_pink",
-        "img-real-food_plate",
-        "img-real-food_salad",
-        "img-real-fruit_orange",
-        "img-real-fruit_strawberries",
-        "img-real-parrot",
-        "img-real-peppers",
-        "img-real-portrait_bokeh",
-        "img-real-sunset",
-        "img-real-tulips"
-      ],
-      "passed": 14,
-      "failed": 0,
-      "errored": 0
-    },
-    {
-      "at": "2026-10-28T09:35:50+0530",
-      "modality": "video",
-      "client": "live https://senkmonkham-rinse-detector.hf.space",
-      "ids": [
-        "local-vid1",
-        "local-vid2",
-        "local-vid3",
-        "ig-ai-reel-01",
-        "ig-ai-reel-02",
-        "ig-ai-reel-03",
-        "ig-ai-reel-04",
-        "ig-human-post-01",
-        "ig-deipai-m0mj",
-        "ig-DeINdluzjn5",
-        "ig-DegUdkFAiJd",
-        "ig-DdokS-yvm_7",
-        "ig-DeZZ28JAr1O",
-        "ig-DecK8wQPTM7",
-        "ig-DcY4eWusAHG",
-        "ig-DeauI04PdbJ",
-        "ig-DdPk4SNTMva",
-        "ig-DecifCGS74l",
-        "ig-DeaLEdGJg7J",
-        "ig-DedtLjlzFde",
-        "ig-DecC6x-zvBF",
-        "ig-DecWuMLP09-",
-        "ig-DecPhb-iBFr",
-        "ig-DeYtYl5xfeY",
-        "ig-DeJnp2ZkbLF",
-        "ig-DeZj-M-xcMk",
-        "ig-DeZyTL0t2Yi",
-        "ig-DeWNa25MgzR",
-        "ig-DeYXdryix3c",
-        "ig-DeZfJzTpZ41",
-        "ig-DY2n0nHqbnq",
-        "ig-Dd1_ZVRTZyU",
-        "ig-DegRcEhS8Wt",
-        "ig-Deg4YFuJ2Hg",
-        "ig-DegtwjolEEj",
-        "ig-DegiB46ohVZ",
-        "ig-DehdJLKIj3v",
-        "ig-Defu2RgPqlX",
-        "ig-DehZFGCkfZg",
-        "ig-DeW8BHTTngM",
-        "ig-DejiOi7OCka",
-        "ig-DeiloB1RZXR",
-        "ig-DekWNBNBLi7",
-        "ig-Dejv8TkvfgN",
-        "ig-Dei_2Epz6YO",
-        "ig-Dejkir2oTUs",
-        "ig-Deku01mIxdh",
-        "ig-Dek9xduC1zt",
-        "ig-DedjMrKRXXh",
-        "ig-Dej0GaUssOY",
-        "ig-DeeYNdsMiqC",
-        "ig-DekFEWsu_SB",
-        "ig-Den7YH-xhwX",
-        "ig-DenJWRGssME",
-        "ig-DeTtabsthXY",
-        "ig-DcXCgLIPj6G",
-        "ig-Deqp2EwTkRu",
-        "ig-Deeg1r7uGHQ",
-        "ig-DeppmpCtSnZ"
-      ],
-      "passed": 59,
-      "failed": 0,
-      "errored": 0
-    },
-    {
-      "at": "2026-11-09T22:02:22+0530",
-      "modality": "image",
-      "client": "in-process",
-      "ids": [
-        "img-ai-fortnite",
-        "img-real-flower_macro"
-      ],
-      "passed": 2,
-      "failed": 0,
-      "errored": 0
-    },
     {
       "at": "2026-11-09T22:02:35+0530",
       "modality": "text",
@@ -477,6 +353,76 @@
         "ig-DfA6rNyKDRU"
       ],
       "passed": 8,
+      "failed": 1,
+      "errored": 0
+    },
+    {
+      "at": "2026-12-06T20:19:03+0530",
+      "modality": "text",
+      "client": "in-process",
+      "ids": [
+        "text-evasion-escalator-observation",
+        "text-evasion-mothers-kitchen-memory",
+        "text-evasion-dentist-waiting-room",
+        "text-evasion-diner-2am-dialogue"
+      ],
+      "passed": 4,
+      "failed": 0,
+      "errored": 0
+    },
+    {
+      "at": "2026-12-06T20:20:21+0530",
+      "modality": "image",
+      "client": "in-process",
+      "ids": [
+        "img-ai-fortnite",
+        "img-ai-guardian",
+        "img-ai-poster",
+        "img-ai-reel01_frame",
+        "img-ai-reel01_w0",
+        "img-ai-reel02_frame",
+        "img-ai-reel03_frame",
+        "img-ai-reel03_w0",
+        "img-ai-reel03_w1",
+        "img-ai-reel03_w2",
+        "img-ai-reel04_frame",
+        "img-real-flower_macro",
+        "img-real-flower_pink",
+        "img-real-food_plate",
+        "img-real-food_salad",
+        "img-real-fruit_orange",
+        "img-real-fruit_strawberries",
+        "img-real-parrot",
+        "img-real-peppers",
+        "img-real-portrait_bokeh",
+        "img-real-sunset",
+        "img-real-tulips"
+      ],
+      "passed": 14,
+      "failed": 0,
+      "errored": 0
+    },
+    {
+      "at": "2026-12-06T20:29:23+0530",
+      "modality": "video",
+      "client": "in-process",
+      "ids": [
+        "local-vid1",
+        "local-vid2"
+      ],
+      "passed": 1,
+      "failed": 1,
+      "errored": 0
+    },
+    {
+      "at": "2026-12-06T20:30:24+0530",
+      "modality": "video",
+      "client": "in-process",
+      "ids": [
+        "local-vid1",
+        "local-vid2"
+      ],
+      "passed": 1,
       "failed": 1,
       "errored": 0
     }
@@ -832,7 +778,7 @@
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 6.5,
+      "elapsed_s": 6.1,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -870,7 +816,7 @@
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 2.9,
+      "elapsed_s": 2.8,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -882,7 +828,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.961, spectral slope: -1.35).",
           "High spectral reconstruction similarity (0.961) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.027) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7409. Latency: 2468ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7409. Latency: 2448ms.",
           "Dataset-trained classifier: AI-render / viral brainrot style - probability 99.7% (held-out grouped AUC 0.9955, 98% recall at 5% false positives). Model trained on the local brainrot and AI-vs-real corpora."
         ],
         "breakdown": {
@@ -920,7 +866,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.954, spectral slope: -1.17).",
           "High spectral reconstruction similarity (0.954) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.014) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7256. Latency: 1663ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7256. Latency: 1646ms.",
           "Dataset-trained classifier: AI-render / viral brainrot style - probability 100.0% (held-out grouped AUC 0.9955, 98% recall at 5% false positives). Model trained on the local brainrot and AI-vs-real corpora."
         ],
         "breakdown": {
@@ -958,7 +904,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.966, spectral slope: -1.59).",
           "High spectral reconstruction similarity (0.966) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.031) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1754ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1736ms.",
           "Dataset-trained classifier: AI-render / viral brainrot style - probability 97.3% (held-out grouped AUC 0.9955, 98% recall at 5% false positives). Model trained on the local brainrot and AI-vs-real corpora."
         ],
         "breakdown": {
@@ -995,7 +941,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.966, spectral slope: -1.59).",
           "High spectral reconstruction similarity (0.966) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.028) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1754ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1736ms.",
           "Dataset-trained classifier: AI-render / viral brainrot style - probability 92.7% (held-out grouped AUC 0.9955, 98% recall at 5% false positives). Model trained on the local brainrot and AI-vs-real corpora."
         ],
         "breakdown": {
@@ -1031,12 +977,12 @@
           "Wavelet high-frequency energy deficit (ratio 0.0007) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.948, spectral slope: -1.63).",
           "High spectral reconstruction similarity (0.948) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1752ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 68%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1734ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 69%)."
         ],
         "breakdown": {
           "frequency": 35,
-          "learned": 46,
+          "learned": 47,
           "neural": 23,
           "spai": 10
         },
@@ -1068,12 +1014,12 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.958, spectral slope: -1.61).",
           "High spectral reconstruction similarity (0.958) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.038) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2368ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 49%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2337ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 51%)."
         ],
         "breakdown": {
           "frequency": 35,
-          "learned": 30,
+          "learned": 31,
           "neural": 5,
           "spai": 20
         },
@@ -1094,7 +1040,7 @@
       "verdict": null,
       "error": "",
       "note": "generated-video frame (unasserted corpus extra)",
-      "elapsed_s": 3.1,
+      "elapsed_s": 3.0,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1104,12 +1050,12 @@
           "Wavelet high-frequency energy deficit (ratio 0.0007) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.957, spectral slope: -1.65).",
           "High spectral reconstruction similarity (0.957) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2366ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 49%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2345ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 51%)."
         ],
         "breakdown": {
           "frequency": 35,
-          "learned": 29,
+          "learned": 31,
           "neural": 11,
           "spai": 10
         },
@@ -1123,14 +1069,14 @@
       "expected": "unasserted",
       "source": "tests/calibration_corpus/ai",
       "scores": {
-        "score": 14,
+        "score": 15,
         "tier": "AUTHENTIC_HUMAN",
         "conf": "HIGH"
       },
       "verdict": null,
       "error": "",
       "note": "generated-video frame (unasserted corpus extra)",
-      "elapsed_s": 3.1,
+      "elapsed_s": 3.0,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1141,12 +1087,12 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.962, spectral slope: -1.47).",
           "High spectral reconstruction similarity (0.962) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.014) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2370ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 12%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2335ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 13%)."
         ],
         "breakdown": {
           "frequency": 35,
-          "learned": 11,
+          "learned": 12,
           "neural": 5,
           "spai": 20
         },
@@ -1178,12 +1124,12 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.955, spectral slope: -1.47).",
           "High spectral reconstruction similarity (0.955) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.047) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2368ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 60%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2336ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 62%)."
         ],
         "breakdown": {
           "frequency": 35,
-          "learned": 39,
+          "learned": 41,
           "neural": 5,
           "spai": 20
         },
@@ -1216,8 +1162,8 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.960, spectral slope: -1.44).",
           "High spectral reconstruction similarity (0.960) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.020) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2371ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 78%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7384. Latency: 2345ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 77%)."
         ],
         "breakdown": {
           "frequency": 35,
@@ -1242,7 +1188,7 @@
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 2.7,
+      "elapsed_s": 2.6,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1253,7 +1199,7 @@
           "Wavelet high-frequency energy deficit (ratio 0.0020) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.957, spectral slope: -1.27).",
           "High spectral reconstruction similarity (0.957) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2111ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2073ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 4%)."
         ],
         "breakdown": {
@@ -1290,7 +1236,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.961, spectral slope: -1.37).",
           "High spectral reconstruction similarity (0.961) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.034) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2112ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2076ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 0%)."
         ],
         "breakdown": {
@@ -1316,7 +1262,7 @@
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 3.9,
+      "elapsed_s": 3.8,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1327,7 +1273,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.973, spectral slope: -1.23).",
           "High spectral reconstruction similarity (0.973) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.018) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7512. Latency: 3093ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7512. Latency: 3051ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 24%)."
         ],
         "breakdown": {
@@ -1364,7 +1310,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.965, spectral slope: -1.22).",
           "High spectral reconstruction similarity (0.965) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.020) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2114ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2091ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 10%)."
         ],
         "breakdown": {
@@ -1390,7 +1336,7 @@
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 2.9,
+      "elapsed_s": 3.0,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1400,8 +1346,8 @@
           "Wavelet high-frequency energy deficit (ratio 0.0005) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.965, spectral slope: -1.44).",
           "High spectral reconstruction similarity (0.965) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 341\u00d7512. Latency: 2094ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 10%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 341\u00d7512. Latency: 2068ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 11%)."
         ],
         "breakdown": {
           "frequency": 35,
@@ -1437,7 +1383,7 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.971, spectral slope: -1.44).",
           "High spectral reconstruction similarity (0.971) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.015) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2114ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7341. Latency: 2083ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 2%)."
         ],
         "breakdown": {
@@ -1474,8 +1420,8 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.974, spectral slope: -1.26).",
           "High spectral reconstruction similarity (0.974) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.016) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 375\u00d7512. Latency: 2303ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 7%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 375\u00d7512. Latency: 2280ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 6%)."
         ],
         "breakdown": {
           "frequency": 35,
@@ -1510,7 +1456,7 @@
           "Wavelet high-frequency energy deficit (ratio 0.0002) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.972, spectral slope: -1.49).",
           "High spectral reconstruction similarity (0.972) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 409\u00d7512. Latency: 2524ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 409\u00d7512. Latency: 2495ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 2%)."
         ],
         "breakdown": {
@@ -1529,14 +1475,14 @@
       "expected": "human",
       "source": "tests/calibration_corpus/real",
       "scores": {
-        "score": 28,
+        "score": 27,
         "tier": "AUTHENTIC_HUMAN",
         "conf": "HIGH"
       },
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 2.9,
+      "elapsed_s": 2.8,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1546,12 +1492,12 @@
           "Wavelet high-frequency energy deficit (ratio 0.0011) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.959, spectral slope: -1.77).",
           "High spectral reconstruction similarity (0.959) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 341\u00d7512. Latency: 2098ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 82%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 341\u00d7512. Latency: 2066ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 81%)."
         ],
         "breakdown": {
           "frequency": 35,
-          "learned": 59,
+          "learned": 58,
           "neural": 23,
           "spai": 10
         },
@@ -1582,8 +1528,8 @@
           "Wavelet high-frequency energy deficit (ratio 0.0015) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.973, spectral slope: -1.37).",
           "High spectral reconstruction similarity (0.973) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7305. Latency: 1915ms.",
-          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 17%)."
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7305. Latency: 1893ms.",
+          "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 19%)."
         ],
         "breakdown": {
           "frequency": 35,
@@ -1608,7 +1554,7 @@
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 2.3,
+      "elapsed_s": 2.2,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -1618,7 +1564,7 @@
           "Wavelet high-frequency energy deficit (ratio 0.0002) \u2014 synthetic smoothness.",
           "SPAI spectral analysis: 10% probability of AI generation (reconstruction similarity: 0.954, spectral slope: -1.61).",
           "High spectral reconstruction similarity (0.954) \u2014 spectrum consistent with natural image statistics.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7288. Latency: 1831ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7288. Latency: 1811ms.",
           "Dataset-trained classifier found no clear AI-render or synthetic style signature (best probability 6%)."
         ],
         "breakdown": {
@@ -14628,17 +14574,17 @@
       "expected": "ai",
       "source": "test videos/",
       "scores": {
-        "score": 94,
-        "tier": "SYNTHETIC_AI",
+        "score": 20,
+        "tier": "AUTHENTIC_HUMAN",
         "conf": "HIGH",
-        "p05": 0.0,
+        "p05": 0.5304,
         "tr": null,
-        "cov": "3/3"
+        "cov": "0/3"
       },
-      "verdict": true,
+      "verdict": false,
       "error": "",
       "note": "",
-      "elapsed_s": 14.5,
+      "elapsed_s": 19.0,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -14649,22 +14595,23 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.966, spectral slope: -1.59).",
           "High spectral reconstruction similarity (0.966) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.028) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 1742ms.",
-          "PwTF-DVD temporal-frequency scan (32 frames, 16 temporal bins @ 128x128): 62% synthetic confidence. Method: 1D FFT per pixel along time of the median-filter residual (Kim et al., ICCV 2025). Latency: 125ms.",
-          "The coherence floor is missing: the least-coherent 5% of pixels share almost no temporal model with the scene (p05 coherence 0.00) - a frame-regenerated region (PwTF-DVD, ICCV 2025).",
-          "A compact cluster of 43.1% of pixels combines extreme temporal variance with a collapsed coherence floor (cluster 0.99) - a regenerated region rather than camera noise.",
-          "D3 second-order dynamics metrics (32 frames @ 41.7ms, latency 166ms): trajectory volatility 0.646, region volatility 1.123. Reported for transparency, not voted: in pixel/patch space this statistic overlaps between physical motion and generation (calibrated, see forensics/eval_d3.py); the ICCV 2025 result requires semantic-encoder features. Direction per paper: LOW volatility = too-smooth motion = generation-like (LOW => AI, HIGH => real).",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 288\u00d7512. Latency: 2209ms.",
+          "PwTF-DVD temporal-frequency scan (32 frames, 16 temporal bins @ 128x128): 5% synthetic confidence. Method: 1D FFT per pixel along time of the median-filter residual (Kim et al., ICCV 2025). Latency: 148ms.",
+          "Residual texture persists across frames (lag-1 autocorrelation 0.86) - structured, physically persistent detail.",
+          "D3 second-order dynamics metrics (32 frames @ 41.7ms, latency 177ms): trajectory volatility 0.646, region volatility 1.123. Reported for transparency, not voted: in pixel/patch space this statistic overlaps between physical motion and generation (calibrated, see forensics/eval_d3.py); the ICCV 2025 result requires semantic-encoder features. Direction per paper: LOW volatility = too-smooth motion = generation-like (LOW => AI, HIGH => real).",
           "rPPG applied: face ROI 249x249 px (6.7% of frame) tracked on 12/12 sampled frames at 24.0 fps.",
           "Cardiac-band (0.6-3.5 Hz) energy share 0.86, peak concentration 0.58 at 0.00 Hz.",
+          "Camera-physics probe (native 720x1280, 32 frames): photon-transfer slope 0.0618, intercept 11.6686, fit residual 0.7657, bright/dark noise ratio 4.699, fixed-pattern ratio 0.2228, noise lag-1 autocorr 0.2537, texture lag-1 autocorr 0.3765.",
+          "Embedding-consistency probe (16 frames, bank 112 real-clip embeddings): mean distance to nearest real frame 0.546 (real reference range up to 0.64191).",
+          "Embedding-consistency layer found the frames inside the real-capture range and abstains (no evidence either way).",
           "Audio track (reported on its own axis, never scored against the video tier): 7.0 s, 48000 Hz mono, mean loudness -15.2 dBFS, peak 2.1 dBFS, 0% of frames near-silent.",
           "Rough voice-activity estimate: speech-likely - 100% of frames carry sound, the loudness envelope swings widely (variation 0.90) at syllable rate (48% of its modulation energy in the 2-8 Hz band, ~2.1 Hz), and 88% of the spectral energy sits in the 300-3400 Hz speech band. These are energy/periodicity heuristics, not a speech classifier - strongly rhythmic music can also satisfy them - and they say nothing about whether the speech is synthetic.",
-          "Effective audio bandwidth 5.7 kHz (99% of energy) with 0.2% of energy above 8 kHz.",
-          "Temporal coverage sweep: total coherence-floor collapse (p05 < 0.1) repeats in 3 of 3 swept windows. One collapsed window is normal on real footage; repeated total collapse is a structural regeneration signature. Collapse covering at least half of the clip is outside the range the authentic reference reels produced (0 and 1 such windows), so this is reported as a synthetic-tier finding, not merely as suspicious."
+          "Effective audio bandwidth 5.7 kHz (99% of energy) with 0.2% of energy above 8 kHz."
         ],
         "breakdown": {
           "frequency": 35,
           "neural": 23,
-          "pwtf": 62,
+          "pwtf": 5,
           "rppg": 46,
           "spai": 20
         },
@@ -14672,8 +14619,8 @@
         "video_source": "server",
         "windows": [
           {
-            "pwtf_score": 62,
-            "pwtf_p05_coherence": 0.0
+            "pwtf_score": 5,
+            "pwtf_p05_coherence": 0.5304
           }
         ],
         "pwtf_metrics": {
@@ -14682,8 +14629,8 @@
           "anomaly_mean": 0.3505,
           "centroid_max": 0.6602,
           "centroid_mean": 0.1706,
-          "coherence_mean": 0.6495,
-          "coherence_p05": 0.0,
+          "coherence_mean": 0.8527,
+          "coherence_p05": 0.5304,
           "entropy_mean": 0.5471,
           "hf_share_mean": 0.1311,
           "hf_share_p95": 0.3123,
@@ -14692,6 +14639,7 @@
           "hotspot_fraction": 0.4307,
           "residual_ac1": 0.855,
           "spectral_flatness": 0.5578,
+          "static_pixel_fraction": 0.2383,
           "temporal_var_p95": 2927.2281
         },
         "tr_metrics": {
@@ -14707,42 +14655,50 @@
         "tr_white_frac": 0.0344,
         "temporal_coverage": {
           "analyzed": 3,
-          "collapse_windows": 3,
-          "deep_collapse_windows": 3,
-          "flagged": 3,
-          "flagged_frac": 1.0,
+          "collapse_windows": 0,
+          "deep_collapse_windows": 0,
+          "flagged": 0,
+          "flagged_frac": 0.0,
           "frames_tiled": 168,
+          "hot_mean": 0.0927,
           "tr_windows": 0,
+          "white_mean": 0.069,
           "white_windows": 0,
           "windows": [
             {
-              "collapse": true,
-              "deep_collapse": true,
-              "flagged": true,
-              "p05": 0.0,
-              "pwtf_score": 62,
+              "collapse": false,
+              "deep_collapse": false,
+              "energy": 0.00765,
+              "flagged": false,
+              "hot": 0.0278,
+              "p05": 0.4522,
+              "pwtf_score": 14,
               "start": 0,
               "tr_fire": false,
               "tr_score": null,
               "white": 0.0207
             },
             {
-              "collapse": true,
-              "deep_collapse": true,
-              "flagged": true,
-              "p05": 0.0,
-              "pwtf_score": 62,
+              "collapse": false,
+              "deep_collapse": false,
+              "energy": 0.01576,
+              "flagged": false,
+              "hot": 0.1089,
+              "p05": 0.5676,
+              "pwtf_score": 5,
               "start": 64,
               "tr_fire": false,
               "tr_score": null,
               "white": 0.0827
             },
             {
-              "collapse": true,
-              "deep_collapse": true,
-              "flagged": true,
-              "p05": 0.0,
-              "pwtf_score": 62,
+              "collapse": false,
+              "deep_collapse": false,
+              "energy": 0.02116,
+              "flagged": false,
+              "hot": 0.1415,
+              "p05": 0.557,
+              "pwtf_score": 12,
               "start": 128,
               "tr_fire": false,
               "tr_score": null,
@@ -14759,11 +14715,17 @@
           "metrics": {
             "active_fraction": 1.0,
             "bandwidth_hz_99": 5671.9,
+            "digital_silence_fraction": 0.0,
             "duration_s": 7.04,
             "envelope_cv": 0.9006,
+            "f0_median_hz": 185.3,
+            "f0_range_semitones": 16.433,
+            "f0_std_semitones": 4.494,
             "frames_analyzed": 702,
             "hf_share_16k": 0.0,
             "hf_share_8k": 0.00204,
+            "lowpass_edge_ratio": 2.05,
+            "noise_floor_dbfs": -46.3,
             "peak_dbfs": 2.1,
             "rms_dbfs": -15.2,
             "sample_rate_hz": 48000,
@@ -14773,6 +14735,7 @@
             "speech_band_share": 0.878,
             "syllabic_energy_share": 0.4752,
             "syllabic_peak_hz": 2.14,
+            "voiced_fraction": 0.6371,
             "zero_crossing_rate_mean": 0.0695
           },
           "reasons": [
@@ -14781,28 +14744,81 @@
             "Effective audio bandwidth 5.7 kHz (99% of energy) with 0.2% of energy above 8 kHz."
           ],
           "sample_rate_hz": 48000,
-          "score": null
+          "score": null,
+          "voice": {
+            "active": true,
+            "confidence": "LOW",
+            "duration_s": 7.04,
+            "has_speech": true,
+            "kind": "speech",
+            "label": "Human-sounding voice",
+            "metrics": {
+              "bandwidth_hz_99": 5671.9,
+              "digital_silence_fraction": 0.0,
+              "f0_median_hz": 185.3,
+              "f0_range_semitones": 16.433,
+              "f0_std_semitones": 4.494,
+              "hf_share_8k": 0.00204,
+              "lowpass_edge_ratio": 2.05,
+              "noise_floor_dbfs": -46.3,
+              "speech_band_share": 0.878,
+              "syllabic_energy_share": 0.4752,
+              "voiced_fraction": 0.6371
+            },
+            "reasons": [
+              "Voice verdict from 3 signal(s) over 7.0 s of speech: synthetic evidence +18, human evidence -22, base 30 -> 26/100 (Human-sounding voice).",
+              "+18 Band-limited spectrum: 99% of the energy ends at 5.7 kHz with only 0.20% above 8 kHz - typical of vocoder/TTS synthesis (48 kHz source material would keep energy there).",
+              "-14 Expressive pitch range: Pitch swings 4.49 semitones - natural prosody, and evidence against a flat synthesized delivery.",
+              "-8 Audible recording floor: A stable -46.3 dBFS floor runs through the gaps - room tone/breath, i.e. a real recording.",
+              "This layer is an evidence-weighted heuristic, not a trained speaker/TTS classifier, and it is not yet calibrated on a real-vs-TTS corpus: treat the score as a documented lead, not proof."
+            ],
+            "score": 26,
+            "signals": [
+              {
+                "contribution": 18,
+                "detail": "99% of the energy ends at 5.7 kHz with only 0.20% above 8 kHz - typical of vocoder/TTS synthesis (48 kHz source material would keep energy there).",
+                "id": "band_limited",
+                "label": "Band-limited spectrum",
+                "value": 5671.9
+              },
+              {
+                "contribution": -14,
+                "detail": "Pitch swings 4.49 semitones - natural prosody, and evidence against a flat synthesized delivery.",
+                "id": "expressive_pitch",
+                "label": "Expressive pitch range",
+                "value": 4.49
+              },
+              {
+                "contribution": -8,
+                "detail": "A stable -46.3 dBFS floor runs through the gaps - room tone/breath, i.e. a real recording.",
+                "id": "natural_floor",
+                "label": "Audible recording floor",
+                "value": -46.3
+              }
+            ],
+            "tier": "AUTHENTIC_HUMAN"
+          }
         },
         "character_match": null
       },
-      "mark": "PASS"
+      "mark": "FAIL"
     },
     {
       "id": "local-vid2",
       "expected": "ai",
       "source": "test videos/",
       "scores": {
-        "score": 75,
+        "score": 76,
         "tier": "SUSPICIOUS",
-        "conf": "HIGH",
-        "p05": 0.5097,
+        "conf": "MEDIUM",
+        "p05": 0.5612,
         "tr": null,
-        "cov": "5/8"
+        "cov": "2/8"
       },
       "verdict": true,
       "error": "",
       "note": "",
-      "elapsed_s": 18.9,
+      "elapsed_s": 23.6,
       "extra": {
         "top_reasons": [
           "No C2PA Content Credentials manifest embedded in file.",
@@ -14813,17 +14829,20 @@
           "SPAI spectral analysis: 20% probability of AI generation (reconstruction similarity: 0.961, spectral slope: -1.55).",
           "High spectral reconstruction similarity (0.961) \u2014 spectrum consistent with natural image statistics.",
           "Low spectral heterogeneity (0.035) \u2014 unnaturally uniform spectral distribution across quadrants.",
-          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7409. Latency: 2469ms.",
-          "PwTF-DVD temporal-frequency scan (32 frames, 16 temporal bins @ 128x128): 5% synthetic confidence. Method: 1D FFT per pixel along time of the median-filter residual (Kim et al., ICCV 2025). Latency: 135ms.",
+          "Method: Masked spectral learning with context attention (SPAI, Karageorgiou et al., CVPR 2025). Resolution: 512\u00d7409. Latency: 2494ms.",
+          "PwTF-DVD temporal-frequency scan (32 frames, 16 temporal bins @ 128x128): 5% synthetic confidence. Method: 1D FFT per pixel along time of the median-filter residual (Kim et al., ICCV 2025). Latency: 162ms.",
           "Residual texture persists across frames (lag-1 autocorrelation 0.81) - structured, physically persistent detail.",
-          "D3 second-order dynamics metrics (32 frames @ 41.7ms, latency 122ms): trajectory volatility 0.633, region volatility 1.614. Reported for transparency, not voted: in pixel/patch space this statistic overlaps between physical motion and generation (calibrated, see forensics/eval_d3.py); the ICCV 2025 result requires semantic-encoder features. Direction per paper: LOW volatility = too-smooth motion = generation-like (LOW => AI, HIGH => real).",
+          "D3 second-order dynamics metrics (32 frames @ 41.7ms, latency 148ms): trajectory volatility 0.633, region volatility 1.614. Reported for transparency, not voted: in pixel/patch space this statistic overlaps between physical motion and generation (calibrated, see forensics/eval_d3.py); the ICCV 2025 result requires semantic-encoder features. Direction per paper: LOW volatility = too-smooth motion = generation-like (LOW => AI, HIGH => real).",
+          "Camera-physics probe (native 900x720, 32 frames): photon-transfer slope 0.3083, intercept 8.4294, fit residual 0.6220, bright/dark noise ratio 4.530, fixed-pattern ratio 0.2092, noise lag-1 autocorr 0.2391, texture lag-1 autocorr 0.3780.",
+          "Embedding-consistency probe (16 frames, bank 112 real-clip embeddings): mean distance to nearest real frame 0.785 (real reference range up to 0.64191).",
+          "Frames sit far from the real-capture bank: mean nearest-neighbour distance 0.785 exceeds the measured real maximum (0.64191) by a clear margin. A real clip's frames are draws from one physical scene and stay close to the bank; this clip's frames are not, which is consistent with photoreal synthesis (or another non-camera origin). Calibrated on 7 confirmed-real clips vs 8 hyper-real clips (real max 0.64191, hyper-real min 0.67774). Capped at SUSPICIOUS: distance from a small real bank proves non-camera origin, not a specific generator.",
           "Audio track (reported on its own axis, never scored against the video tier): 24.7 s, 48000 Hz mono, mean loudness -15.0 dBFS, peak 2.3 dBFS, 0% of frames near-silent.",
           "Rough voice-activity estimate: speech-likely - 100% of frames carry sound, the loudness envelope swings widely (variation 0.99) at syllable rate (47% of its modulation energy in the 2-8 Hz band, ~3.6 Hz), and 57% of the spectral energy sits in the 300-3400 Hz speech band. These are energy/periodicity heuristics, not a speech classifier - strongly rhythmic music can also satisfy them - and they say nothing about whether the speech is synthetic.",
           "Effective audio bandwidth 3.2 kHz (99% of energy) with 0.0% of energy above 8 kHz. Narrow-band audio is common in vocoder/TTS re-synthesis, but lossy music and older recordings share the signature - a lead only, never a vote.",
-          "Temporal coverage sweep: total coherence-floor collapse (p05 < 0.1) repeats in 3 of 8 swept windows. One collapsed window is normal on real footage; repeated total collapse is a structural regeneration signature. The collapse is too sparse to accuse the clip outright (authentic reels produced 0-1 such windows), so this stays suspicious instead of synthetic; a greater share of collapsed windows would escalate it.",
-          "Temporal coverage sweep: generation-style temporal evidence repeats across the clip - 5 of 8 swept windows show a coherence-floor collapse or a temporal-residual fire (62%; 3 collapse / 2 residual). An isolated collapsed window is normal on real footage; this is not isolated. Not escalated to an AI verdict: the same repeated signature also appears on real reference footage, so this clip is reported as needing review instead of being called authentic or AI (set COVERAGE_MODE=flag for the recall-first behavior)."
+          "Embedding-consistency: the clip's frames sit far from a bank of confirmed-real frame embeddings (DINOv2 self-supervised features), beyond the range every real clip in the corpus produces. A real clip's frames are draws from one physical scene; these are not, which is consistent with photoreal synthesis rather than a camera capture. Capped at SUSPICIOUS - this is a distance from a small reference bank, not a generator identification."
         ],
         "breakdown": {
+          "embedding": 76,
           "frequency": 35,
           "neural": 5,
           "pwtf": 5,
@@ -14834,7 +14853,7 @@
         "windows": [
           {
             "pwtf_score": 5,
-            "pwtf_p05_coherence": 0.5097
+            "pwtf_p05_coherence": 0.5612
           }
         ],
         "pwtf_metrics": {
@@ -14843,8 +14862,8 @@
           "anomaly_mean": 0.1532,
           "centroid_max": 0.6602,
           "centroid_mean": 0.2371,
-          "coherence_mean": 0.8468,
-          "coherence_p05": 0.5097,
+          "coherence_mean": 0.8687,
+          "coherence_p05": 0.5612,
           "entropy_mean": 0.7432,
           "hf_share_mean": 0.1959,
           "hf_share_p95": 0.3927,
@@ -14853,6 +14872,7 @@
           "hotspot_fraction": 0.3544,
           "residual_ac1": 0.8121,
           "spectral_flatness": 0.6153,
+          "static_pixel_fraction": 0.0252,
           "temporal_var_p95": 2977.0875
         },
         "tr_metrics": {
@@ -14868,19 +14888,23 @@
         "tr_white_frac": 0.1028,
         "temporal_coverage": {
           "analyzed": 8,
-          "collapse_windows": 3,
-          "deep_collapse_windows": 3,
-          "flagged": 5,
-          "flagged_frac": 0.625,
+          "collapse_windows": 0,
+          "deep_collapse_windows": 0,
+          "flagged": 2,
+          "flagged_frac": 0.25,
           "frames_tiled": 384,
+          "hot_mean": 0.2175,
           "tr_windows": 2,
+          "white_mean": 0.1847,
           "white_windows": 0,
           "windows": [
             {
               "collapse": false,
               "deep_collapse": false,
+              "energy": 0.01326,
               "flagged": false,
-              "p05": 0.3917,
+              "hot": 0.0755,
+              "p05": 0.4873,
               "pwtf_score": 14,
               "start": 0,
               "tr_fire": false,
@@ -14888,11 +14912,13 @@
               "white": 0.0681
             },
             {
-              "collapse": true,
-              "deep_collapse": true,
-              "flagged": true,
-              "p05": 0.0,
-              "pwtf_score": 62,
+              "collapse": false,
+              "deep_collapse": false,
+              "energy": 0.01769,
+              "flagged": false,
+              "hot": 0.1137,
+              "p05": 0.5172,
+              "pwtf_score": 5,
               "start": 32,
               "tr_fire": false,
               "tr_score": null,
@@ -14901,8 +14927,10 @@
             {
               "collapse": false,
               "deep_collapse": false,
+              "energy": 0.02654,
               "flagged": false,
-              "p05": 0.7031,
+              "hot": 0.1704,
+              "p05": 0.7191,
               "pwtf_score": 5,
               "start": 96,
               "tr_fire": false,
@@ -14912,8 +14940,10 @@
             {
               "collapse": false,
               "deep_collapse": false,
+              "energy": 0.05281,
               "flagged": true,
-              "p05": 0.7653,
+              "hot": 0.3982,
+              "p05": 0.7673,
               "pwtf_score": 5,
               "start": 160,
               "tr_fire": true,
@@ -14923,8 +14953,10 @@
             {
               "collapse": false,
               "deep_collapse": false,
+              "energy": 0.04232,
               "flagged": false,
-              "p05": 0.6072,
+              "hot": 0.3386,
+              "p05": 0.7265,
               "pwtf_score": 5,
               "start": 224,
               "tr_fire": false,
@@ -14932,22 +14964,26 @@
               "white": 0.2856
             },
             {
-              "collapse": true,
-              "deep_collapse": true,
-              "flagged": true,
-              "p05": 0.0,
-              "pwtf_score": 62,
+              "collapse": false,
+              "deep_collapse": false,
+              "energy": 0.0207,
+              "flagged": false,
+              "hot": 0.1151,
+              "p05": 0.6434,
+              "pwtf_score": 5,
               "start": 256,
               "tr_fire": false,
               "tr_score": null,
               "white": 0.085
             },
             {
-              "collapse": true,
-              "deep_collapse": true,
-              "flagged": true,
-              "p05": 0.0,
-              "pwtf_score": 62,
+              "collapse": false,
+              "deep_collapse": false,
+              "energy": 0.02724,
+              "flagged": false,
+              "hot": 0.1596,
+              "p05": 0.6171,
+              "pwtf_score": 5,
               "start": 320,
               "tr_fire": false,
               "tr_score": null,
@@ -14956,8 +14992,10 @@
             {
               "collapse": false,
               "deep_collapse": false,
+              "energy": 0.04877,
               "flagged": true,
-              "p05": 0.6594,
+              "hot": 0.3687,
+              "p05": 0.7536,
               "pwtf_score": 5,
               "start": 352,
               "tr_fire": true,
@@ -14975,11 +15013,17 @@
           "metrics": {
             "active_fraction": 0.9992,
             "bandwidth_hz_99": 3234.4,
+            "digital_silence_fraction": 0.0,
             "duration_s": 24.68,
             "envelope_cv": 0.9882,
+            "f0_median_hz": 129.7,
+            "f0_range_semitones": 27.201,
+            "f0_std_semitones": 8.605,
             "frames_analyzed": 2466,
             "hf_share_16k": 0.0,
             "hf_share_8k": 0.00025,
+            "lowpass_edge_ratio": 1.71,
+            "noise_floor_dbfs": -42.2,
             "peak_dbfs": 2.3,
             "rms_dbfs": -15.0,
             "sample_rate_hz": 48000,
@@ -14989,6 +15033,7 @@
             "speech_band_share": 0.5718,
             "syllabic_energy_share": 0.4716,
             "syllabic_peak_hz": 3.61,
+            "voiced_fraction": 0.5231,
             "zero_crossing_rate_mean": 0.0494
           },
           "reasons": [
@@ -14997,7 +15042,60 @@
             "Effective audio bandwidth 3.2 kHz (99% of energy) with 0.0% of energy above 8 kHz. Narrow-band audio is common in vocoder/TTS re-synthesis, but lossy music and older recordings share the signature - a lead only, never a vote."
           ],
           "sample_rate_hz": 48000,
-          "score": null
+          "score": null,
+          "voice": {
+            "active": true,
+            "confidence": "LOW",
+            "duration_s": 24.68,
+            "has_speech": true,
+            "kind": "speech",
+            "label": "Human-sounding voice",
+            "metrics": {
+              "bandwidth_hz_99": 3234.4,
+              "digital_silence_fraction": 0.0,
+              "f0_median_hz": 129.7,
+              "f0_range_semitones": 27.201,
+              "f0_std_semitones": 8.605,
+              "hf_share_8k": 0.00025,
+              "lowpass_edge_ratio": 1.71,
+              "noise_floor_dbfs": -42.2,
+              "speech_band_share": 0.5718,
+              "syllabic_energy_share": 0.4716,
+              "voiced_fraction": 0.5231
+            },
+            "reasons": [
+              "Voice verdict from 3 signal(s) over 24.7 s of speech: synthetic evidence +18, human evidence -22, base 30 -> 26/100 (Human-sounding voice).",
+              "+18 Band-limited spectrum: 99% of the energy ends at 3.2 kHz with only 0.03% above 8 kHz - typical of vocoder/TTS synthesis (48 kHz source material would keep energy there).",
+              "-14 Expressive pitch range: Pitch swings 8.61 semitones - natural prosody, and evidence against a flat synthesized delivery.",
+              "-8 Audible recording floor: A stable -42.2 dBFS floor runs through the gaps - room tone/breath, i.e. a real recording.",
+              "This layer is an evidence-weighted heuristic, not a trained speaker/TTS classifier, and it is not yet calibrated on a real-vs-TTS corpus: treat the score as a documented lead, not proof."
+            ],
+            "score": 26,
+            "signals": [
+              {
+                "contribution": 18,
+                "detail": "99% of the energy ends at 3.2 kHz with only 0.03% above 8 kHz - typical of vocoder/TTS synthesis (48 kHz source material would keep energy there).",
+                "id": "band_limited",
+                "label": "Band-limited spectrum",
+                "value": 3234.4
+              },
+              {
+                "contribution": -14,
+                "detail": "Pitch swings 8.61 semitones - natural prosody, and evidence against a flat synthesized delivery.",
+                "id": "expressive_pitch",
+                "label": "Expressive pitch range",
+                "value": 8.61
+              },
+              {
+                "contribution": -8,
+                "detail": "A stable -42.2 dBFS floor runs through the gaps - room tone/breath, i.e. a real recording.",
+                "id": "natural_floor",
+                "label": "Audible recording floor",
+                "value": -42.2
+              }
+            ],
+            "tier": "AUTHENTIC_HUMAN"
+          }
         },
         "character_match": null
       },

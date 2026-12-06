@@ -512,6 +512,28 @@ curl -s https://<user>-rinse-detector.hf.space/health | jq .detectzoo_loaded
 
 Full guide plus Render / Oracle / Azure targets: [`deploy/DEPLOY.md`](deploy/DEPLOY.md). The `Dockerfile` at the repo root builds the same server for any container host.
 
+## Command line
+
+`rinse.py` scans one file, a directory, or stdin through the same in-process
+detector the API uses — no server, no network:
+
+```bash
+.venv/bin/python rinse.py photo.jpg                     # verdict, score, confidence, top signals
+.venv/bin/python rinse.py clip.mp4 --explain            # every layer score and both evidence axes
+cat essay.txt | .venv/bin/python rinse.py -             # text from a pipe
+.venv/bin/python rinse.py samples/ --json               # one JSON object per line
+.venv/bin/python rinse.py images/ --fail-on-flagged     # exit 1 if anything is flagged
+```
+
+It infers the modality from the file (or takes `--mode text|image|video`),
+recurses into directories, and prints a summary line for batches. Verdicts are
+recomputed on every run; `--use-cache` opts back into the 30-day verdict cache,
+and `--log` writes scan-log rows (off by default, so local scans of private text
+leave no trace). Exit status is 0 when every scan completed, 1 when a scan
+errored or `--fail-on-flagged` tripped. Text shorter than 200 characters is
+scored by DNA-DetectLLM only — StoryScope reads plot structure and misfires on
+fragments, which is why the web app skips it there too.
+
 ## Testing and evaluation
 
 Four runnable files exercise the real detector code over the repo's own corpus and print the score every layer returns:

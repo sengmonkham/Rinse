@@ -1,0 +1,7 @@
+# Shows the "Sponsor" button on this repository.
+#
+# GitHub only renders the button when the account in `github:` has GitHub
+# Sponsors enabled. Other platforms can be listed alongside it, e.g.
+#   ko_fi: your-handle
+#   custom: ["https://example.com/donate"]
+github: sengmonkham
