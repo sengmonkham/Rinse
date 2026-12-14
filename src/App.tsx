@@ -6,7 +6,7 @@ import Playground from './components/Playground';
 import PageHistory from './components/PageHistory';
 import Settings from './components/Settings';
 import Popup from './components/Popup';
-import { DEPLOYED_API_URL } from './backend';
+import { DEPLOYED_API_URL, DEPLOYED_API_URL_2, WEB_APP_URL } from './backend';
 
 // Detect popup mode: Chrome extension popup appends #popup to the URL
 const IS_POPUP = typeof window !== 'undefined' && window.location.hash === '#popup';
@@ -28,10 +28,15 @@ export interface AppSettings {
   showInlineBadges: boolean;
   autoImageOverlays: boolean;
   showVibecodedAlert: boolean;
+  /** Key combination that rescans the page, e.g. "Alt+Shift+R". */
+  rescanShortcut?: string;
   apiMode: string;
   apiTarget: string;
   apiUrl: string;
   apiKey: string;
+  /** Optional second Space for load balancing / failover. */
+  apiUrl2?: string;
+  apiKey2?: string;
   webAppUrl?: string;
   authToken?: string;
 }
@@ -44,11 +49,14 @@ const DEFAULT_SETTINGS: AppSettings = {
   showInlineBadges: true,
   autoImageOverlays: false,
   showVibecodedAlert: false,
+  rescanShortcut: "Alt+Shift+R",
   apiMode: "cloud",
   apiTarget: "deployed",
   apiUrl: DEPLOYED_API_URL,
   apiKey: "",
-  webAppUrl: "http://localhost:3000",
+  apiUrl2: DEPLOYED_API_URL_2,
+  apiKey2: "",
+  webAppUrl: WEB_APP_URL,
   authToken: ""
 };
 
@@ -65,6 +73,10 @@ const normalizeSettings = (saved: Partial<AppSettings>): AppSettings => {
   // Never leave a cloud target without a URL — the deployed Space is the default.
   if (merged.apiTarget !== "local" && !(merged.apiUrl || "").trim()) {
     merged.apiUrl = DEPLOYED_API_URL;
+  }
+  // The second Space URL ships built in; the key is entered once in Settings.
+  if (!(merged.apiUrl2 || "").trim()) {
+    merged.apiUrl2 = DEPLOYED_API_URL_2;
   }
   return merged;
 };
@@ -165,7 +177,7 @@ export default function App() {
       });
     } else {
       // Standalone simulator mode
-      const webUrl = (settings.webAppUrl || "http://localhost:3000").replace(/\/$/, "");
+      const webUrl = (settings.webAppUrl || WEB_APP_URL).replace(/\/$/, "");
       const token = settings.authToken || settings.apiKey || "";
       if (!token) {
         const freeState: SubscriptionState = {
@@ -181,25 +193,36 @@ export default function App() {
         return freeState;
       }
       try {
-        const res = await fetch(`${webUrl}/api/v1/me`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const syncedState: SubscriptionState = {
-            isPaying: Boolean(data.is_paying),
-            plan: data.plan || "free",
-            status: data.is_paying ? "active" : "inactive",
-            expiresAt: data.expires_at || null,
-            licenseKey: data.license_key || null,
-            lastChecked: Date.now()
-          };
-          setSubscription(syncedState);
-          localStorage.setItem("rinse_subscription", JSON.stringify(syncedState));
-          return syncedState;
-        } else {
-          throw new Error(`HTTP ${res.status}`);
+        // The web app moved its account route: /api/v1/me returns the plan
+        // and the old /api/v1/extension/me path now answers 404. Ask the
+        // current route first, then fall back for older deployments.
+        const routes = ["/api/v1/me", "/api/v1/extension/me"];
+        let data: any = null;
+        for (const route of routes) {
+          const res = await fetch(`${webUrl}${route}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.status === 404) continue;
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          data = await res.json();
+          break;
         }
+        if (!data) throw new Error("No account route answered");
+        const plan = data.plan || data.user?.plan || data.subscription?.plan || "free";
+        const isPaying = Boolean(
+          data.is_paying ?? data.isPaying ?? data.subscription?.active ?? (plan !== "free")
+        );
+        const syncedState: SubscriptionState = {
+          isPaying,
+          plan,
+          status: isPaying ? "active" : "inactive",
+          expiresAt: data.expires_at || null,
+          licenseKey: data.license_key || null,
+          lastChecked: Date.now()
+        };
+        setSubscription(syncedState);
+        localStorage.setItem("rinse_subscription", JSON.stringify(syncedState));
+        return syncedState;
       } catch (e: unknown) {
         const errMsg = e instanceof Error ? e.message : "Unknown error";
         console.warn("Sync failed in standalone mode:", errMsg);

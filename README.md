@@ -216,6 +216,8 @@ The detector follows the paper's core pipeline, implemented as a training-free n
 | `{"video_url": "https://.../clip.mp4"}` | Direct file link — or a social-platform link resolved via yt-dlp | Server downloads, then ffmpeg/OpenCV |
 | `{"frames_base64": ["<b64 frame>", ...], "frame_interval_seconds": 0.0333}` | Client-extracted frames (contiguous, native-rate) | Client |
 
+Browser-extracted frames are different bytes on every capture, so a scan cache keyed on them would never hit. Pass `video_source` (a stable identity: the source URL without query/fragment, or a file name + size) and `video_duration_seconds` alongside `frames_base64`, and the server keys the cached verdict on source + duration + frame count instead. Query strings and fragments are also stripped from `page_url` in the image cache key, so tracking parameters do not bust the cache.
+
 The temporal layers require **contiguous frames at native frame rate**: uniformly-spaced samples stretched across a clip alias real motion into the high temporal bins and span scene cuts, which fabricates exactly the artifacts the detector looks for (measured: uniform sampling scored a real reel *higher* on temporal-artifact signals than a generated one). So for `video_base64` / `video_url` the server decodes the clip itself, splits it into camera shots, and analyzes up to 3 contiguous 32-frame windows at native fps (150 MB cap; requires `pip install opencv-python-headless`), taking the strongest temporal evidence across windows — AI artifacts are often localized to one scene. Client frames **without** a valid `frame_interval_seconds` are treated as a sparse gallery: spatial layers still run, but both temporal layers stay inactive instead of voting on sampling noise — and the verdict reads `INCONCLUSIVE`, not "authentic". The verdict includes `pwtf_metrics` (spectrum statistics), `pwtf_spectrum_bins`, `pwtf_frames_analyzed`, and `window_details` (per-window temporal scores and coherence floors).
 
 ### Social-media links (yt-dlp)
@@ -483,6 +485,53 @@ curl -s -H "$AUTH" "$BASE/scans/export?human=1" -o human-corpus.jsonl
 
 **Durability.** `cache/` lives on the instance's local disk, so it survives restarts on a machine with a persistent volume and does *not* survive an ephemeral one. `scripts/scan_log_cli.py export`, or the HTTP export on a schedule, is the escape hatch — the log is a record, not a source of truth; exports are the durable artifact.
 
+## Browser extension
+
+The extension (this repo's React popup plus `public/content.js` and
+`public/background.js`) needs a signed-in RINSE account.
+
+1. Open the popup and click **Sign in to RINSE**.
+2. The browser opens `https://app.getrinse.tech/extension/connect`. That page
+   checks the normal website session, so the sign-in happens in the browser.
+3. The page mints a signed extension token and the extension stores it. The
+   popup then shows the account, the plan and the remaining allowance.
+
+Plan and usage are counted only for scans that reach the detector. Page
+metadata checks in `content.js` (declared AI labels, alt text, filenames,
+markup) run locally and cost nothing. Images and videos that need a forensic
+verdict go through the web app (`POST /api/v1/extension/scan`), which checks
+the plan, reserves the allowance, calls this server and records the usage. A
+quota refusal stops further media scans on the page until the period resets.
+
+`Option` (Mac) or `Alt` scans the media under the pointer, or the selected
+image, video or text. `Ctrl` is not used, so the browser's select-all still
+works.
+
+### On-device image detector
+
+`public/ai-image-detector.js` is a small detector that runs inside the
+browser. It needs no network and no scan allowance:
+
+* **AI watermarks and provenance markers.** The first 512 KB of the image
+  bytes are searched for C2PA `trainedAlgorithmicMedia`, SynthID and "Made with
+  Google AI" imprints, and generator names in XMP/EXIF (Midjourney, DALL-E/GPT
+  Image, Firefly, FLUX, Stable Diffusion, Ideogram, Seedream, ...). A hit is
+  proof, so the image is blocked at once and no metered scan is spent. SynthID's
+  invisible pixel signal cannot be decoded without Google's key, so only its
+  metadata is read.
+* **Pixel score for images with no watermark.** The `photo` head of
+  `forensics/models/image_classifier.json` (60 pixel statistics + linear head)
+  is ported to plain JS and runs on a 256x256 copy of the image. It takes about
+  30-60 ms per image. On held-out data this head measured AUC 0.89 (about 65%
+  of AI images found at a 5% false-positive rate), so it is triage only: its
+  score is capped at 79 (SUSPICIOUS) and it never hides an image by itself.
+
+Both signals paint the red AI square before the backend answers. The square
+covers the image itself and shows "AI" (amber "AI?" below the flag line). Its
+text is drawn with CSS, so it never enters the page text. The backend verdict
+still decides the final score. Ported features match `forensics/image_features.py`
+(median difference 0.2%, median score difference 2 points on 24 sample images).
+
 ## Deployment
 
 The backend ships as a **Gradio-SDK Space** with the Flask API mounted on the Space root — the only shape a free account can host (ZeroGPU Spaces; Docker and `cpu-basic` hardware need a paid plan). Everything runs on CPU; the single `@spaces.GPU` function is a no-op that exists only to satisfy the ZeroGPU runtime and never burns quota.
@@ -577,3 +626,15 @@ Current known reds, kept visible on purpose:
 ## Datasets and attribution
 
 The README sample images are tracked at the repo root (real: `animals_1.jpg`; synthetic: `image.png`). Detection corpora used for training and evaluation — `Dataset/`, `MNW/`, `tests/calibration_corpus/`, `test videos/` — are git-ignored local data and are **not** part of this repository; see `.gitignore`. Research layers cite their papers inline; StoryScope's taxonomy and dataset are MIT-licensed by their authors.
+
+## Licence
+
+RINSE is **source-available**, not open source: the code is published so it can be read, audited, modified and run, but not so it can be resold.
+
+- **You may** use it in production for your own scans — personal, internal, or organizational — and run it on hardware you control.
+- **You may not** host it for others, ship it inside a product you sell, resell or sublicense it, or run it behind a commercial API.
+- Each released version converts to the **Apache License 2.0** four years after its release.
+
+This is the [Business Source License 1.1](LICENSE) with an Additional Use Grant that spells out the distinction. A commercial licence is available on request: support@getrinse.tech. The name and logo are governed separately — see [`TRADEMARK.md`](TRADEMARK.md).
+
+Third-party model weights and research implementations keep their own licences; nothing here re-licenses them. See [Datasets and attribution](#datasets-and-attribution).

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   Settings as SettingsIcon, 
   Save, 
@@ -13,7 +13,7 @@ import {
   Key
 } from 'lucide-react';
 import type { AppSettings, SubscriptionState } from '../App';
-import { DEPLOYED_API_URL, LOCAL_API_URL } from '../backend';
+import { DEPLOYED_API_URL, DEPLOYED_API_URL_2, LOCAL_API_URL, WEB_APP_URL } from '../backend';
 
 interface SettingsProps {
   settings: AppSettings;
@@ -29,13 +29,34 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
   const [sensitivity, setSensitivity] = useState(settings.sensitivity);
   const [inlineBadges, setInlineBadges] = useState(settings.showInlineBadges);
   const [autoImageOverlays, setAutoImageOverlays] = useState(settings.autoImageOverlays !== undefined ? settings.autoImageOverlays : false);
-  const [showVibecodedAlert, setShowVibecodedAlert] = useState(settings.showVibecodedAlert !== undefined ? settings.showVibecodedAlert : false);
+  const [rescanShortcut, setRescanShortcut] = useState(settings.rescanShortcut || 'Alt+Shift+R');
+  const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [apiMode, setApiMode] = useState(settings.apiMode);
   const [apiTarget, setApiTarget] = useState(settings.apiTarget || 'deployed');
   const [apiUrl, setApiUrl] = useState(settings.apiUrl || DEPLOYED_API_URL);
   const [apiKey, setApiKey] = useState(settings.apiKey);
-  const [webAppUrl, setWebAppUrl] = useState(settings.webAppUrl || 'http://localhost:3000');
+  const [apiUrl2, setApiUrl2] = useState(settings.apiUrl2 || DEPLOYED_API_URL_2);
+  const [apiKey2, setApiKey2] = useState(settings.apiKey2 || '');
+  const [webAppUrl, setWebAppUrl] = useState(settings.webAppUrl || WEB_APP_URL);
   const [authToken, setAuthToken] = useState(settings.authToken || '');
+  // Account state written by the background worker after the browser sign-in.
+  const [account, setAccount] = useState<{
+    signedIn: boolean;
+    email?: string;
+    plan?: string;
+    usage?: { allowances?: Record<string, { included: boolean; max: number | null; used: number; remaining: number | null; unit: string }> } | null;
+  }>({ signedIn: Boolean(settings.authToken), email: '', plan: subscription?.plan || 'free' });
+
+  useEffect(() => {
+    try {
+      chrome.storage.local.get(['extensionAuth'], (result: Record<string, unknown>) => {
+        const auth = result.extensionAuth as typeof account | undefined;
+        if (auth) setAccount(auth);
+      });
+    } catch {
+      // Standalone preview: no extension storage
+    }
+  }, []);
   
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -49,11 +70,14 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
       sensitivity: sensitivity,
       showInlineBadges: inlineBadges,
       autoImageOverlays: autoImageOverlays,
-      showVibecodedAlert: showVibecodedAlert,
+      showVibecodedAlert: false,
+      rescanShortcut: rescanShortcut,
       apiMode: apiMode,
       apiTarget: apiTarget,
       apiUrl: apiUrl,
       apiKey: apiKey,
+      apiUrl2: apiUrl2,
+      apiKey2: apiKey2,
       webAppUrl: webAppUrl,
       authToken: authToken
     });
@@ -69,12 +93,14 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
     setSensitivity(50);
     setInlineBadges(true);
     setAutoImageOverlays(false);
-    setShowVibecodedAlert(false);
+    setRescanShortcut('Alt+Shift+R');
     setApiMode('cloud');
     setApiTarget('deployed');
     setApiUrl(DEPLOYED_API_URL);
     setApiKey('');
-    setWebAppUrl('http://localhost:3000');
+    setApiUrl2(DEPLOYED_API_URL_2);
+    setApiKey2('');
+    setWebAppUrl(WEB_APP_URL);
     setAuthToken('');
   };
 
@@ -91,16 +117,27 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
         sensitivity: sensitivity,
         showInlineBadges: inlineBadges,
         autoImageOverlays: autoImageOverlays,
-        showVibecodedAlert: showVibecodedAlert,
+        showVibecodedAlert: false,
+        rescanShortcut: rescanShortcut,
         apiMode: apiMode,
         apiTarget: apiTarget,
         apiUrl: apiUrl,
         apiKey: apiKey,
+        apiUrl2: apiUrl2,
+        apiKey2: apiKey2,
         webAppUrl: webAppUrl,
         authToken: authToken
       });
 
       const updated = await onSyncSubscription();
+      try {
+        chrome.storage.local.get(['extensionAuth'], (result: Record<string, unknown>) => {
+          const auth = result.extensionAuth as typeof account | undefined;
+          if (auth) setAccount(auth);
+        });
+      } catch {
+        // Standalone preview
+      }
       if (updated.isPaying) {
         setSyncResult({
           type: 'success',
@@ -128,6 +165,43 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
       setTimeout(() => setSyncResult(null), 4000);
     }
   };
+
+  const handleConnect = () => {
+    try {
+      chrome.runtime.sendMessage({ action: 'openConnectPage' });
+    } catch {
+      // Standalone preview: nothing to connect
+    }
+  };
+
+  const handleDisconnect = () => {
+    setAuthToken('');
+    try {
+      chrome.runtime.sendMessage({ action: 'disconnectAccount' }, () => {
+        setAccount({ signedIn: false, email: '', plan: 'free', usage: null });
+      });
+    } catch {
+      setAccount({ signedIn: false, email: '', plan: 'free', usage: null });
+    }
+  };
+
+  // "Text 18k words left · Images 12 left · Videos 20 left"
+  const usageLine = (() => {
+    const allowances = account.usage?.allowances;
+    if (!allowances) return null;
+    const names: Record<string, string> = { text: 'Text', image: 'Images', video: 'Videos' };
+    return (['text', 'image', 'video'] as const)
+      .map((mode) => {
+        const allowance = allowances[mode];
+        if (!allowance) return null;
+        if (!allowance.included) return `${names[mode]}: not in plan`;
+        if (allowance.remaining === null) return `${names[mode]}: unlimited`;
+        const unit = allowance.unit === 'words' ? ' words' : '';
+        return `${names[mode]}: ${allowance.remaining.toLocaleString()}${unit} left`;
+      })
+      .filter(Boolean)
+      .join(' · ');
+  })();
 
   const isPaying = Boolean(subscription?.isPaying);
   const currentPlan = subscription?.plan || 'free';
@@ -219,60 +293,85 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
             </div>
           </div>
 
-          {/* Web App Pairing / Auth Token */}
+          {/* RINSE account — sign-in happens in the browser */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label style={{ fontSize: '11.5px', fontWeight: '600', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
                 <Key size={12} />
-                <span>Web Account Token / License Key</span>
+                <span>RINSE account</span>
               </label>
-              <a
-                href={`${webAppUrl}/account`}
-                target="_blank"
-                rel="noreferrer"
-                style={{ fontSize: '10.5px', color: 'var(--primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '3px' }}
-              >
-                <span>Get token from web</span>
-                <ExternalLink size={10} />
-              </a>
+              <span style={{ fontSize: '10px', fontWeight: '700', color: account.signedIn ? 'var(--success)' : 'var(--text-muted)' }}>
+                {account.signedIn ? 'CONNECTED' : 'NOT CONNECTED'}
+              </span>
             </div>
 
+            {account.signedIn ? (
+              <>
+                <div style={{ fontSize: '11.5px', fontWeight: '600', color: 'var(--text-primary)' }}>
+                  {account.email || 'Signed in'} · {(account.plan || 'free').toUpperCase()}
+                </div>
+                {usageLine && (
+                  <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    {usageLine}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  className="btn btn-secondary"
+                  style={{ padding: '7px 12px', fontSize: '11px', alignSelf: 'flex-start' }}
+                >
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  The extension needs a RINSE account. Sign in on the RINSE website; the
+                  browser auth is checked there and the extension connects automatically.
+                  Only scans sent to the server count against your plan — local metadata
+                  checks are free.
+                </div>
+                <button
+                  type="button"
+                  onClick={handleConnect}
+                  className="btn btn-primary"
+                  style={{ padding: '7px 12px', fontSize: '11px', alignSelf: 'flex-start' }}
+                >
+                  <ExternalLink size={12} />
+                  <span>Sign in with RINSE</span>
+                </button>
+              </>
+            )}
+
             <input
-              type="password"
+              type="text"
               className="input-text"
-              placeholder="Paste Bearer session token or license key..."
-              value={authToken}
-              onChange={(e) => setAuthToken(e.target.value)}
-              style={{ fontSize: '11.5px' }}
+              placeholder="Web app URL (e.g. https://app.getrinse.tech)"
+              value={webAppUrl}
+              onChange={(e) => setWebAppUrl(e.target.value)}
+              style={{ fontSize: '11px', marginTop: '4px' }}
             />
 
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <input
-                type="text"
-                className="input-text"
-                placeholder="Web App URL (e.g. http://localhost:3000)"
-                value={webAppUrl}
-                onChange={(e) => setWebAppUrl(e.target.value)}
-                style={{ fontSize: '11px', flex: '1' }}
-              />
               <button
                 type="button"
                 onClick={handleSync}
                 disabled={syncing}
                 className="btn btn-secondary"
-                style={{ padding: '8px 12px', fontSize: '11px', whiteSpace: 'nowrap' }}
+                style={{ padding: '7px 12px', fontSize: '11px', whiteSpace: 'nowrap' }}
               >
                 <RefreshCw size={11} className={syncing ? 'pulse-glow' : ''} />
-                <span>{syncing ? 'Checking...' : 'Check Status'}</span>
+                <span>{syncing ? 'Checking...' : 'Refresh usage'}</span>
               </button>
             </div>
 
             {syncResult && (
-              <div 
-                style={{ 
-                  fontSize: '11px', 
-                  display: 'flex', 
-                  alignItems: 'center', 
+              <div
+                style={{
+                  fontSize: '11px',
+                  display: 'flex',
+                  alignItems: 'center',
                   gap: '6px',
                   color: syncResult.type === 'success' ? 'var(--success)' : 'var(--danger)',
                   marginTop: '2px'
@@ -377,18 +476,53 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
         </div>
 
         <div className="switch-row">
-          <div>
-            <div style={{ fontSize: '12px', fontWeight: '700' }}>Show VibeCoded Alerts</div>
-            <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>Displays top banner alert warning when visiting VibeCoded websites</div>
+          <div style={{ flex: '1' }}>
+            <div style={{ fontSize: '12px', fontWeight: '700' }}>Rescan Shortcut</div>
+            <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
+              Click the box and press the key combination. It rescans the page and
+              instantly hides the AI items found by the previous scan.
+            </div>
           </div>
-          <label className="switch">
-            <input 
-              type="checkbox" 
-              checked={showVibecodedAlert} 
-              onChange={(e) => setShowVibecodedAlert(e.target.checked)} 
-            />
-            <span className="slider"></span>
-          </label>
+          <input
+            readOnly
+            value={recordingShortcut ? 'Press keys…' : rescanShortcut}
+            onClick={() => setRecordingShortcut(true)}
+            onBlur={() => setRecordingShortcut(false)}
+            onKeyDown={(e) => {
+              if (!recordingShortcut) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === 'Escape') {
+                setRecordingShortcut(false);
+                return;
+              }
+              if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+              const parts: string[] = [];
+              if (e.ctrlKey) parts.push('Ctrl');
+              if (e.altKey) parts.push('Alt');
+              if (e.shiftKey) parts.push('Shift');
+              if (e.metaKey) parts.push('Meta');
+              // A plain letter would fire while typing on a page.
+              if (!parts.length) return;
+              const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+              parts.push(key);
+              setRescanShortcut(parts.join('+'));
+              setRecordingShortcut(false);
+            }}
+            style={{
+              width: '132px',
+              padding: '6px 8px',
+              fontSize: '11px',
+              fontWeight: '600',
+              textAlign: 'center',
+              color: 'var(--text-primary)',
+              background: 'rgba(255,255,255,0.06)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '6px',
+              cursor: 'pointer',
+              outline: 'none'
+            }}
+          />
         </div>
 
         {/* Sensitivity slider */}
@@ -490,6 +624,32 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
                 onChange={(e) => setApiKey(e.target.value)}
                 style={{ fontSize: '11.5px' }}
               />
+
+              {apiTarget === 'deployed' && (
+                <>
+                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Second server (optional). Scans alternate between both servers and use the other
+                    one when one is asleep or down.
+                  </div>
+                  <input
+                    type="text"
+                    className="input-text"
+                    placeholder={DEPLOYED_API_URL_2}
+                    value={apiUrl2}
+                    onChange={(e) => setApiUrl2(e.target.value)}
+                    style={{ fontSize: '11.5px' }}
+                    title="Second deployed server URL"
+                  />
+                  <input
+                    type="password"
+                    className="input-text"
+                    placeholder="Second server API key"
+                    value={apiKey2}
+                    onChange={(e) => setApiKey2(e.target.value)}
+                    style={{ fontSize: '11.5px' }}
+                  />
+                </>
+              )}
 
               <div style={{ fontSize: '10px', color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 The deployed Space requires its <strong>API_KEY</strong> secret as the bearer token above.

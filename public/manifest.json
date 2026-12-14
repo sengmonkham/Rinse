@@ -7,7 +7,8 @@
     "activeTab",
     "storage",
     "contextMenus",
-    "alarms"
+    "alarms",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -22,12 +23,19 @@
     }
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["ai-image-detector.js", "background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "rinse@getrinse.tech",
+      "strict_min_version": "121.0"
+    }
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["ai-image-detector.js", "content.js"],
       "run_at": "document_end"
     }
   ],

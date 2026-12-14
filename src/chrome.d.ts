@@ -11,6 +11,7 @@ interface ChromeRuntime {
   readonly lastError: ChromeLastError | undefined;
   sendMessage(message: unknown, callback?: (response: MessageResponse) => void): void;
   getURL(path: string): string;
+  getManifest(): { update_url?: string };
 }
 
 interface ChromeTabInfo {
@@ -47,6 +48,8 @@ interface MessageResponse {
   data?: unknown;
   isHidden?: boolean;
   history?: ScanHistoryEntry[];
+  auth?: unknown;
+  error?: string;
 }
 
 interface ChromeTabs {

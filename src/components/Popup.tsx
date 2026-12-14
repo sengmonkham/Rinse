@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Shield, ExternalLink, Scan, RefreshCw, Server } from 'lucide-react';
-import { DEPLOYED_API_URL, LOCAL_API_URL } from '../backend';
+import { Scan } from 'lucide-react';
+import { DEPLOYED_API_URL, LOCAL_API_URL, WEB_APP_URL, defaultWebAppUrl } from '../backend';
+import { sendToTab } from '../tabMessage';
 
 // RINSE never scans its own website — the landing page legitimately contains
 // self-referential demo copy ("AI 87%" badges, how-it-works bullets) that the
@@ -28,6 +29,27 @@ interface PopupSettings {
   apiMode: string;
   apiTarget: string;
   apiUrl: string;
+  webAppUrl?: string;
+}
+
+interface UsageAllowance {
+  included: boolean;
+  max: number | null;
+  used: number;
+  remaining: number | null;
+  unit: 'words' | 'scans';
+  period: 'day' | 'month';
+}
+
+interface AccountState {
+  signedIn: boolean;
+  email: string;
+  plan: string;
+  usage: {
+    allowances?: Record<string, UsageAllowance>;
+  } | null;
+  quota: { used?: number; limit?: number | null; unit?: string; period?: string } | null;
+  error: string | null;
 }
 
 interface BackendStatus {
@@ -85,29 +107,15 @@ const DEFAULT_SETTINGS: PopupSettings = {
   apiMode: 'cloud',
   apiTarget: 'deployed',
   apiUrl: DEPLOYED_API_URL,
-};
-
-const formatRelativeTime = (ts: number): string => {
-  const diff = Date.now() - ts;
-  if (diff < 60_000) return 'just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return `${Math.floor(diff / 86_400_000)}d ago`;
-};
-
-const formatUptime = (seconds?: number): string => {
-  if (seconds == null) return '';
-  if (seconds < 60) return `${Math.round(seconds)}s up`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m up`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h up`;
-  return `${Math.floor(seconds / 86400)}d up`;
+  webAppUrl: defaultWebAppUrl(),
 };
 
 export default function Popup() {
   const [extensionEnabled, setExtensionEnabled] = useState(true);
   const [hideAI, setHideAI] = useState(false);
-  const [scanning, setScanning] = useState(false);
   const [scanCount, setScanCount] = useState(0);
+  const [scanStats, setScanStats] = useState<{ images: number; imageErrors: number; videos: number } | null>(null);
+  const [scannedAt, setScannedAt] = useState<number | null>(null);
   const [currentTab, setCurrentTab] = useState({ title: '', url: '' });
   const [settings, setSettings] = useState<PopupSettings>(DEFAULT_SETTINGS);
   const [devStats, setDevStats] = useState<DevStatsData>({
@@ -132,8 +140,16 @@ export default function Popup() {
       recentScans: 0
     }
   });
-  const [checkingBackend, setCheckingBackend] = useState(false);
   const [isSkippedSite, setIsSkippedSite] = useState(false);
+  const [webAppUrl, setWebAppUrl] = useState(defaultWebAppUrl());
+  const [account, setAccount] = useState<AccountState>({
+    signedIn: false,
+    email: '',
+    plan: 'free',
+    usage: null,
+    quota: null,
+    error: null,
+  });
 
   // Load state on mount
   useEffect(() => {
@@ -155,7 +171,17 @@ export default function Popup() {
           apiMode: result.settings.apiMode ?? 'cloud',
           apiTarget: result.settings.apiTarget ?? 'deployed',
           apiUrl: result.settings.apiUrl || DEPLOYED_API_URL,
+          webAppUrl: result.settings.webAppUrl || defaultWebAppUrl(),
         });
+        // A development build that still carries the production URL from an
+        // earlier default moves to the local server until an account exists.
+        const builtIn = defaultWebAppUrl();
+        const storedUrl = result.settings.webAppUrl || builtIn;
+        setWebAppUrl(
+          !result.settings.authToken && storedUrl === WEB_APP_URL && builtIn !== WEB_APP_URL
+            ? builtIn
+            : storedUrl
+        );
       }
     });
 
@@ -181,6 +207,17 @@ export default function Popup() {
       });
     });
 
+    // Account state: the extension only scans for a signed-in user.
+    chrome.runtime.sendMessage({ action: 'getAuthState' }, (response: MessageResponse) => {
+      if (response?.status === 'success' && response.data) {
+        setAccount(response.data as AccountState);
+      }
+    });
+    // Refresh plan + usage from the web app in the background.
+    chrome.runtime.sendMessage({ action: 'syncSubscription' }, (response: MessageResponse) => {
+      if (response?.auth) setAccount(response.auth as AccountState);
+    });
+
     // Get current tab info
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs: any[]) => {
       const tab = tabs[0];
@@ -194,18 +231,21 @@ export default function Popup() {
           return;
         }
 
-        // Get scan results count
-        chrome.tabs.sendMessage(tab.id, { action: 'getPageStatus' }, (response: any) => {
-          if (response?.status === 'success' && response.data) {
-            const total = (response.data.text?.length || 0) + (response.data.images?.length || 0);
+        // Get scan results count. sendToTab injects the content script when
+        // the page was open before the extension loaded.
+        sendToTab(tab.id, { action: 'getPageStatus' }).then((data: any) => {
+          if (data) {
+            const total = (data.text?.length || 0) + (data.images?.length || 0);
             setScanCount(total);
+            setScanStats(data.stats || null);
+            setScannedAt(data.scannedAt || null);
           }
         });
 
         // Get hide AI status
-        chrome.tabs.sendMessage(tab.id, { action: 'getHideAIStatus' }, (response: any) => {
-          if (!chrome.runtime.lastError && response?.status === 'success') {
-            setHideAI(response.isHidden ?? false);
+        sendToTab(tab.id, { action: 'getHideAIStatus' }).then((data: any) => {
+          if (data?.status === 'success') {
+            setHideAI(data.isHidden ?? false);
           }
         });
       }
@@ -285,9 +325,9 @@ export default function Popup() {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs: any[]) => {
         const tab = tabs[0];
         if (tab?.id) {
-          chrome.tabs.sendMessage(tab.id, { action: 'toggleHideAI', hide: next }, (response: any) => {
-            if (response?.status === 'success') {
-              setHideAI(response.isHidden ?? next);
+          sendToTab(tab.id, { action: 'toggleHideAI', hide: next }).then((data: any) => {
+            if (data?.status === 'success') {
+              setHideAI(data.isHidden ?? next);
             }
           });
         }
@@ -295,56 +335,53 @@ export default function Popup() {
     }
   }, [hideAI]);
 
-  // Run scan
-  const handleScan = useCallback(() => {
-    if (scanning || !IS_CHROME_EXT) return;
-    if (isSkippedSite) return; // RINSE does not scan its own website
-    setScanning(true);
-
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs: any[]) => {
-      const tab = tabs[0];
-      if (tab?.id) {
-        chrome.tabs.sendMessage(tab.id, {
-          action: 'runScan',
-          options: {
-            text: settings.enableTextScan,
-            images: settings.enableImageScan,
-            videos: settings.enableVideoScan,
-          },
-        }, (response: any) => {
-          setScanning(false);
-          if (response?.status === 'success' && response.data) {
-            const total = (response.data.text?.length || 0) + (response.data.images?.length || 0);
-            setScanCount(total);
-          }
-        });
-      }
+  // Open the web app's connect page; it verifies the browser session and
+  // hands the extension a token. Save the typed URL first so local testing
+  // (http://localhost:3000) works without opening Settings.
+  const handleConnect = useCallback(() => {
+    if (!IS_CHROME_EXT) return;
+    const target = (webAppUrl || defaultWebAppUrl()).trim().replace(/\/+$/, '');
+    chrome.storage.local.get(['settings'], (result: any) => {
+      const updated = { ...(result.settings || {}), webAppUrl: target };
+      chrome.storage.local.set({ settings: updated }, () => {
+        chrome.runtime.sendMessage({ action: 'openConnectPage' });
+      });
     });
-  }, [scanning, isSkippedSite, settings.enableTextScan, settings.enableImageScan, settings.enableVideoScan]);
+  }, [webAppUrl]);
 
-  // Re-ping the backend health endpoint
-  const handleCheckBackend = useCallback(() => {
-    if (!IS_CHROME_EXT || checkingBackend) return;
-    setCheckingBackend(true);
-    chrome.runtime.sendMessage({ action: 'checkBackend' }, (response: MessageResponse) => {
-      setCheckingBackend(false);
-      if (response?.status === 'success' && response.data) {
-        setDevStats(prev => ({ ...prev, backend: response.data as BackendStatus }));
-      }
+  const handleDisconnect = useCallback(() => {
+    if (!IS_CHROME_EXT) return;
+    chrome.runtime.sendMessage({ action: 'disconnectAccount' }, () => {
+      setAccount({ signedIn: false, email: '', plan: 'free', usage: null, quota: null, error: null });
     });
-  }, [checkingBackend]);
-
-  const handleOpenDashboard = useCallback(() => {
-    if (IS_CHROME_EXT) {
-      const dashboardUrl = chrome.runtime.getURL('index.html');
-      chrome.tabs.create({ url: dashboardUrl });
-    } else {
-      window.open(window.location.pathname, '_blank');
-    }
   }, []);
 
+  // Any reachable detector counts as connected: the active backend, the
+  // deployed Space, or the local dev server.
+  const backendConnected = Boolean(
+    devStats.backend?.connected ||
+    devStats.deployedBackend?.connected ||
+    devStats.localBackend?.connected
+  );
+
   const isInternal = currentTab.url?.startsWith('chrome://') || currentTab.url?.startsWith('chrome-extension://');
-  const isDisabled = !extensionEnabled;
+  const isDisabled = !extensionEnabled || !account.signedIn;
+
+  // "Text 18k words left · Images 12 left · Videos 20 left"
+  const usageLine = (() => {
+    const allowances = account.usage?.allowances;
+    if (!allowances) return null;
+    const label: Record<string, string> = { text: 'Text', image: 'Images', video: 'Videos' };
+    const parts = (['text', 'image', 'video'] as const).map((mode) => {
+      const allowance = allowances[mode];
+      if (!allowance) return null;
+      if (!allowance.included) return `${label[mode]}: not in plan`;
+      if (allowance.remaining === null) return `${label[mode]}: unlimited`;
+      const unit = allowance.unit === 'words' ? 'words' : '';
+      return `${label[mode]}: ${allowance.remaining.toLocaleString()} ${unit} left`.replace('  ', ' ');
+    }).filter(Boolean);
+    return parts.length ? parts.join(' · ') : null;
+  })();
   // Skipped site: same UX treatment as chrome:// pages — scanning actions are
   // disabled and the button explains why.
   const isExcluded = isInternal || isSkippedSite;
@@ -485,170 +522,21 @@ export default function Popup() {
           </label>
         </div>
 
-        {/* VibeCoded Alert */}
-        <div className="popup-toggle-row">
-          <div className="popup-toggle-info">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="popup-toggle-icon"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <div>
-              <span className="popup-toggle-label">VibeCoded Alerts</span>
-              <span className="popup-toggle-desc">Warn when visiting AI-generated websites</span>
-            </div>
-          </div>
-          <label className="popup-switch">
-            <input
-              type="checkbox"
-              checked={settings.showVibecodedAlert}
-              onChange={(e) => updateSetting('showVibecodedAlert', e.target.checked)}
-              disabled={isDisabled}
-            />
-            <span className="popup-slider" />
-          </label>
-        </div>
       </div>
 
-      {/* Dev Tools (backend connectivity + stats) */}
-      {IS_CHROME_EXT && (
-        <div className="popup-dev">
-          <div className="popup-dev-header">
-            <span className="popup-dev-title">
-              <Server size={11} />
-              DEV TOOLS
+      {scannedAt && !isExcluded && (
+        <div className="popup-page-info">
+          <span className="popup-page-title">
+            {scanCount > 0 ? `${scanCount} item${scanCount === 1 ? '' : 's'} flagged` : 'No AI content found on this page'}
+          </span>
+          {scanStats && (scanStats.images > 0 || scanStats.imageErrors > 0) && (
+            <span className="popup-scan-stats">
+              {scanStats.images} image{scanStats.images === 1 ? '' : 's'} checked
+              {scanStats.imageErrors > 0 ? ` · ${scanStats.imageErrors} not scanned` : ''}
             </span>
-            <button
-              className="popup-dev-retest"
-              onClick={handleCheckBackend}
-              disabled={checkingBackend}
-            >
-              <RefreshCw size={10} className={checkingBackend ? 'popup-spinner-icon' : ''} />
-              {checkingBackend ? 'Testing...' : 'Re-test'}
-            </button>
-          </div>
-
-          {/* Deployed HF Space — always its own line */}
-          <div className="popup-dev-row" title={devStats.deployedUrl}>
-            <span className="popup-dev-label">HF backend</span>
-            <span className="popup-dev-value">
-              <span className={`popup-dev-dot ${devStats.deployedBackend ? (devStats.deployedBackend.connected ? 'ok' : 'err') : 'idle'}`} />
-              {devStats.deployedBackend === null ? 'Unknown' : devStats.deployedBackend.connected ? 'Connected' : 'Not connected'}
-            </span>
-          </div>
-
-          {/* Local dev server — always its own line */}
-          <div className="popup-dev-row" title={devStats.localUrl}>
-            <span className="popup-dev-label">Local</span>
-            <span className="popup-dev-value">
-              <span className={`popup-dev-dot ${devStats.localBackend ? (devStats.localBackend.connected ? 'ok' : 'err') : 'idle'}`} />
-              {devStats.localBackend === null ? 'Unknown' : devStats.localBackend.connected ? 'Connected' : 'Not connected'}
-            </span>
-          </div>
-
-          {devStats.deployedBackend && (
-            <>
-              <div className="popup-dev-row">
-                <span className="popup-dev-label">Endpoint</span>
-                <span className="popup-dev-value popup-dev-url" title={devStats.deployedBackend.url}>
-                  {devStats.deployedBackend.url}
-                </span>
-              </div>
-              {devStats.deployedBackend.connected && devStats.deployedBackend.server ? (
-                <>
-                  <div className="popup-dev-row">
-                    <span className="popup-dev-label">Latency</span>
-                    <span className="popup-dev-value">{devStats.deployedBackend.latencyMs != null ? `${devStats.deployedBackend.latencyMs} ms` : '—'}</span>
-                  </div>
-                  <div className="popup-dev-row">
-                    <span className="popup-dev-label">Server</span>
-                    <span className="popup-dev-value">
-                      v{devStats.deployedBackend.server.version ?? '?'} · {devStats.deployedBackend.server.mode ?? 'heuristic'} · {formatUptime(devStats.deployedBackend.server.uptime_seconds) || '—'}
-                    </span>
-                  </div>
-                  <div className="popup-dev-row">
-                    <span className="popup-dev-label">DetectZoo</span>
-                    <span className="popup-dev-value">{devStats.deployedBackend.server.detectzoo_loaded ? 'loaded' : 'fallback'}</span>
-                  </div>
-                </>
-              ) : (
-                <div className="popup-dev-row">
-                  <span className="popup-dev-label">Error</span>
-                  <span className="popup-dev-value popup-dev-err">{devStats.deployedBackend.error ?? 'failed'}</span>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Engine mode */}
-          <div className="popup-dev-row">
-            <span className="popup-dev-label">Engine</span>
-            <span className="popup-dev-value popup-dev-url" title={devStats.apiUrl}>
-              {devStats.apiMode === 'cloud' ? (devStats.apiUrl ? `Cloud API · ${devStats.apiUrl}` : 'Cloud API') : 'Heuristics (Offline)'}
-            </span>
-          </div>
-
-          {/* Scan stats */}
-          <div className="popup-dev-stats">
-            <div className="popup-dev-stat">
-              <span className="popup-dev-stat-num">{devStats.stats.totalScans}</span>
-              <span className="popup-dev-stat-label">SCANS</span>
-            </div>
-            <div className="popup-dev-stat">
-              <span className="popup-dev-stat-num">{devStats.stats.totalTextFlags}</span>
-              <span className="popup-dev-stat-label">TEXT</span>
-            </div>
-            <div className="popup-dev-stat">
-              <span className="popup-dev-stat-num">{devStats.stats.totalImageFlags}</span>
-              <span className="popup-dev-stat-label">IMG</span>
-            </div>
-            <div className="popup-dev-stat">
-              <span className="popup-dev-stat-num">{devStats.stats.totalVideoFlags}</span>
-              <span className="popup-dev-stat-label">VID</span>
-            </div>
-          </div>
-
-          {devStats.stats.lastScanAt && (
-            <div className="popup-dev-row">
-              <span className="popup-dev-label">Last scan</span>
-              <span className="popup-dev-value popup-dev-url" title={devStats.stats.lastScanUrl || ''}>
-                {formatRelativeTime(devStats.stats.lastScanAt)}
-              </span>
-            </div>
           )}
         </div>
       )}
-
-      {/* Scan Button */}
-      <button
-        className="popup-scan-btn"
-        onClick={handleScan}
-        disabled={isDisabled || scanning || isExcluded}
-      >
-        {scanning ? (
-          <>
-            <RefreshCw size={13} className="popup-spinner-icon" />
-            Scanning...
-          </>
-        ) : isSkippedSite ? (
-          <>
-            <Shield size={13} />
-            Not scanned — RINSE's own site
-          </>
-        ) : scanCount > 0 ? (
-          <>
-            <RefreshCw size={13} />
-            Re-scan ({scanCount} found)
-          </>
-        ) : (
-          <>
-            <Scan size={13} />
-            Scan This Page
-          </>
-        )}
-      </button>
-
-      {/* Open Dashboard */}
-      <button className="popup-dashboard-btn" onClick={handleOpenDashboard}>
-        <ExternalLink size={13} />
-        Open Full Dashboard
-      </button>
 
       {/* Current page info */}
       {currentTab.title && !isExcluded && (
@@ -666,6 +554,54 @@ export default function Popup() {
           </span>
         </div>
       )}
+
+      {/* Detector link state — plain text, not a control */}
+      <div className="popup-conn-row">
+        <span className={`popup-conn ${backendConnected ? 'on' : 'off'}`}>
+          {backendConnected ? 'Connected' : 'Offline'}
+        </span>
+      </div>
+
+      {/* Account — the extension needs a signed-in RINSE account */}
+      <div className="popup-account">
+        <div className="popup-account-row">
+          <span className="popup-account-email" title={account.email || ''}>
+            {account.signedIn ? account.email || 'Signed in' : 'Not signed in'}
+          </span>
+          {account.signedIn && (
+            <span className="popup-account-plan">{account.plan.toUpperCase()}</span>
+          )}
+        </div>
+        {account.signedIn ? (
+          <>
+            {usageLine && <div className="popup-account-usage">{usageLine}</div>}
+            <button type="button" className="popup-account-link" onClick={handleDisconnect}>
+              Disconnect
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="popup-connect-btn" onClick={handleConnect}>
+              Sign in to RINSE
+            </button>
+            <input
+              type="text"
+              className="popup-webapp-input"
+              value={webAppUrl}
+              onChange={(e) => setWebAppUrl(e.target.value)}
+              onBlur={() => {
+                const target = (webAppUrl || defaultWebAppUrl()).trim().replace(/\/+$/, '');
+                setWebAppUrl(target);
+                updateSetting('webAppUrl', target);
+              }}
+              placeholder={WEB_APP_URL}
+              title="RINSE web app URL. Use http://localhost:3000 for local testing."
+            />
+            <div className="popup-webapp-hint">Opens {webAppUrl}/extension/connect</div>
+          </>
+        )}
+      </div>
+
     </div>
   );
 }

@@ -81,3 +81,6 @@ docs/
 # GitHub can render them)
 !/animals_1.jpg
 !/image.png
+
+# Local HF Space API keys (never commit)
+deploy/.space_keys.local

@@ -1,7 +1,31 @@
 // Backend targets shared by the extension UI. The service worker keeps its own
 // copy (public/background.js is plain JS and is not bundled).
 export const DEPLOYED_API_URL = 'https://senkmonkham-rinse-detector.hf.space';
+// Second hosted Space. When its URL (and key) are set in Settings, scans are
+// load-balanced across both and fall over when one is asleep or down.
+export const DEPLOYED_API_URL_2 = 'https://senkmonkham-rinse-detector-2.hf.space';
 export const LOCAL_API_URL = 'http://localhost:5001';
+// The RINSE web app that verifies the signed-in browser session and meters
+// every backend scan.
+export const WEB_APP_URL = 'https://app.getrinse.tech';
+
+/**
+ * Default web app for this build. A packaged extension (Chrome adds
+ * `update_url`) points at production; an unpacked development build points at
+ * the local Next.js server. The URL is editable in the popup either way.
+ */
+export function defaultWebAppUrl(): string {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
+      const manifest = chrome.runtime.getManifest();
+      if (manifest && manifest.update_url) return WEB_APP_URL;
+      return 'http://localhost:3000';
+    }
+  } catch {
+    // Outside an extension
+  }
+  return WEB_APP_URL;
+}
 
 export interface BackendTargetSettings {
   apiTarget?: string;

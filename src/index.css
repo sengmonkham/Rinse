@@ -861,31 +861,128 @@ input:checked + .slider:before {
 }
 
 /* Dashboard button */
-.popup-dashboard-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 10px 20px 0;
-  padding: 10px 16px;
-  background: #ffffff;
-  color: var(--primary);
-  border: 1.5px solid var(--primary);
+/* Backend link state — text only, sits at the bottom right */
+/* Account card */
+.popup-account {
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  background: var(--bg-darker);
+  border: 1px solid var(--border-color);
   border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: var(--font-sans);
-  cursor: pointer;
-  transition: all 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.popup-dashboard-btn:hover {
-  background: rgba(37, 99, 235, 0.06);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.15);
+.popup-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.popup-account-email {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup-account-plan {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 1px 7px;
+  flex-shrink: 0;
+}
+
+.popup-account-usage {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.popup-account-link {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.popup-account-link:hover {
+  color: var(--text-primary);
+}
+
+.popup-connect-btn {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: #fff;
+  cursor: pointer;
+}
+
+.popup-connect-btn:hover {
+  filter: brightness(1.08);
+}
+
+.popup-webapp-input {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  outline: none;
+}
+
+.popup-webapp-hint {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+/* Connector text */
+.popup-conn-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: auto 20px 12px;
+}
+
+.popup-conn {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.popup-conn.on {
+  color: #16a34a;
+}
+
+.popup-conn.off {
+  color: var(--text-muted);
 }
 
 /* Page info */
+.popup-scan-error .popup-page-title {
+  color: #f87171;
+}
+
 .popup-page-info {
   margin: auto 20px 14px;
   padding: 8px 12px;
@@ -901,6 +998,14 @@ input:checked + .slider:before {
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
+}
+
+.popup-scan-stats {
+  display: block;
+  margin-top: 3px;
+  font-size: 9.5px;
+  color: var(--text-muted);
+  opacity: 0.75;
 }
 
 /* ── Dev Tools (backend connectivity + stats) ─────────────────────────── */

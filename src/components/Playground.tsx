@@ -1405,8 +1405,9 @@ export default function Playground({ settings }: PlaygroundProps) {
   // Extract evenly-spaced frames from a video URL via <video> + canvas so the
   // server can run real temporal-coherence analysis (Layer 5). Returns [] when
   // the video can't be loaded or the canvas would be CORS-tainted.
-  const extractVideoFrames = (url: string, maxFrames = 12): Promise<string[]> =>
+  const extractVideoFrames = (url: string, maxFrames = 12): Promise<{ frames: string[]; duration: number }> =>
     new Promise((resolve) => {
+      let measuredDuration = 0;
       const video = document.createElement('video');
       video.crossOrigin = 'anonymous';
       video.muted = true;
@@ -1418,7 +1419,7 @@ export default function Playground({ settings }: PlaygroundProps) {
         settled = true;
         video.removeAttribute('src');
         video.load();
-        resolve(frames);
+        resolve({ frames, duration: measuredDuration });
       };
       const timeout = setTimeout(() => finish([]), 15000);
 
@@ -1426,6 +1427,7 @@ export default function Playground({ settings }: PlaygroundProps) {
       video.addEventListener('loadeddata', async () => {
         try {
           let duration = video.duration;
+          measuredDuration = isFinite(duration) && duration > 0 ? duration : 0;
           if (!isFinite(duration) || duration <= 0) duration = 10; // streamed blobs report Infinity
           const count = Math.max(3, Math.min(maxFrames, Math.floor(duration * 2) || maxFrames));
           const scale = Math.min(1, 512 / Math.max(video.videoWidth || 512, video.videoHeight || 512));
@@ -1506,9 +1508,16 @@ export default function Playground({ settings }: PlaygroundProps) {
         }
       }
       if (!body.video_base64) {
-        const frames = await extractVideoFrames(targetUrl).catch(() => [] as string[]);
+        const capture = await extractVideoFrames(targetUrl).catch(() => null);
+        const frames = capture ? capture.frames : [];
         if (frames.length > 0) {
           body = { frames_base64: frames };
+          // Stable identity: captured frames differ every scan, so the backend
+          // caches on the file name + size + duration instead.
+          if (capture && capture.duration > 0) {
+            body.video_source = `file:${file.name}:${file.size}`;
+            body.video_duration_seconds = capture.duration;
+          }
         } else {
           setAnalyzing(false);
           setVideoError('This file is too large to send for analysis and its frames could not be sampled in the browser. Try a shorter clip (under ~60MB).');
@@ -1521,9 +1530,14 @@ export default function Playground({ settings }: PlaygroundProps) {
       // cannot decode it - social pages like Instagram Reels, CORS-protected
       // CDNs - send the URL to the server: it downloads direct file links
       // itself and resolves social-platform pages via yt-dlp when installed.
-      const frames = await extractVideoFrames(targetUrl).catch(() => [] as string[]);
+      const capture = await extractVideoFrames(targetUrl).catch(() => null);
+      const frames = capture ? capture.frames : [];
       if (frames.length > 0) {
         body = { frames_base64: frames };
+        if (capture && capture.duration > 0) {
+          body.video_source = targetUrl;
+          body.video_duration_seconds = capture.duration;
+        }
       } else {
         body = { video_url: targetUrl };
       }

@@ -56,9 +56,24 @@ DNA_MIN_CHARS = 20
 DEFAULT_MAX_CHARS = 60_000
 DEFAULT_MAX_FILES = 200
 
+# The detector resolves its asset cache (.detectzoo_data/, cache/, Dataset/)
+# relative to the working directory, so the CLI pins it to the repo root and
+# still accepts paths relative to wherever it was invoked from.
+REPO_ROOT = Path(__file__).resolve().parent
+START_CWD = Path.cwd()
+
 
 def eprint(*parts: object) -> None:
     print(*parts, file=sys.stderr)
+
+
+def _display(path: Path) -> str:
+    """The path as the caller typed it, i.e. relative to the start directory."""
+    try:
+        shown = os.path.relpath(path, START_CWD)
+    except ValueError:                      # different drive on Windows
+        return str(path)
+    return shown if not shown.startswith("..") else str(path)
 
 
 # ---------------------------------------------------------------------------
@@ -128,19 +143,19 @@ def _collect_inputs(raw_paths: list[str], max_files: int) -> list[Path]:
                 seen.add("-")
                 files.append(Path("-"))
             continue
-        path = Path(raw).expanduser()
+        path = Path(raw).expanduser().resolve()
         if path.is_dir():
             for child in sorted(path.rglob("*")):
                 if child.is_file() and child.suffix.lower() in KNOWN_EXTS:
                     key = str(child.resolve())
                     if key not in seen:
                         seen.add(key)
-                        files.append(child)
+                        files.append(child.resolve())
         elif path.is_file():
             key = str(path.resolve())
             if key not in seen:
                 seen.add(key)
-                files.append(path)
+                files.append(path.resolve())
         else:
             raise SystemExit(f"rinse: no such file or directory: {raw}")
     if len(files) > max_files:
@@ -446,9 +461,19 @@ def main(argv: list[str] | None = None) -> int:
         eprint("rinse: nothing to scan")
         return 2
 
+    # Import (and scan) from the repo root so the model/dataset paths resolve.
+    # Every input above is absolute, so nothing below depends on the old cwd.
+    os.chdir(REPO_ROOT)
     with _stdout_to_stderr():
         import server
         client = server.app.test_client()
+
+    if not server.DETECTZOO_AVAILABLE:
+        eprint(
+            "rinse: warning - the trained neural classifier did not load, so "
+            "image/video verdicts run without that layer. Fix the model cache "
+            "(.detectzoo_data/) for results that match the API."
+        )
 
     records: list[dict] = []
     batch = len(inputs) > 1
@@ -460,22 +485,24 @@ def main(argv: list[str] | None = None) -> int:
                 eprint("scanning stdin ...")
             record = scan_text(client, "<stdin>", text, args.max_chars)
         else:
+            shown = _display(path)
             mode, problem = _mode_for(path, args.mode)
             if problem:
-                record = _error_record(str(path), mode or "unknown", problem)
+                record = _error_record(shown, mode or "unknown", problem)
             else:
                 if not args.json and (batch or mode == "video"):
-                    eprint(f"scanning {path} ({mode}) ...")
+                    eprint(f"scanning {shown} ({mode}) ...")
                 if mode == "text":
                     try:
                         text = path.read_text(encoding="utf-8", errors="replace")
                     except OSError as exc:
-                        record = _error_record(str(path), mode, f"cannot read file: {exc}")
+                        record = _error_record(shown, mode, f"cannot read file: {exc}")
                         text = None
                     if text is not None:
-                        record = scan_text(client, str(path), text, args.max_chars)
+                        record = scan_text(client, shown, text, args.max_chars)
                 else:
                     record = scan_media(client, server, path, mode, args.use_cache)
+                    record["path"] = shown
         records.append(record)
 
     flagged = [r for r in records if is_flagged(r)]

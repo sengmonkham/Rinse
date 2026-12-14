@@ -90,6 +90,13 @@ def _restrict_clients():
     if origin:
         if _origin_host(origin) in ALLOWED_WEB_HOSTS:
             return None
+        # Keyed clients are allowed from any origin. The Chrome extension's
+        # service worker sends `Origin: chrome-extension://<id>`, and the
+        # extension holds the bearer key, so the token is the gate here. The
+        # old order rejected the extension with 403 before the token check,
+        # so no image or video scan ever reached the detector.
+        if _check_auth():
+            return None
         return jsonify({"error": "Forbidden origin."}), 403
 
     # No browser origin: local development, or an authenticated server-side
@@ -2405,6 +2412,25 @@ def _record_scan(
         print(f"Scan log skipped ({source}): {e}")
 
 
+def _stable_source_key(source: str) -> str:
+    """Normalise a source URL / file identity for cache keys.
+
+    Query strings and fragments carry volatile tracking parameters
+    (`?igsh=...`, `?utm_source=...`) that change the URL on every visit while
+    the content stays the same. Drop them so a repeat scan can hit the cache.
+    """
+    s = str(source or "").strip()
+    if not s:
+        return ""
+    if "://" in s:
+        try:
+            parsed = urlparse(s)
+            return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path}"
+        except Exception:  # noqa: BLE001
+            pass
+    return s.split("?", 1)[0].split("#", 1)[0]
+
+
 def _video_cache_bytes(data: dict):
     """Deterministic exact-cache key material for a video payload.
 
@@ -2423,6 +2449,17 @@ def _video_cache_bytes(data: dict):
         return ("url:" + video_url).encode("utf-8", "ignore")
     frames = data.get("frames_base64")
     if isinstance(frames, list) and frames:
+        # Browser-captured frames change byte-for-byte on every scan (the
+        # player presents different frames each time), so key them on a stable
+        # video identity instead: normalised source + duration + frame count.
+        # Missing/unusable identity falls back to the frame bytes (old rule).
+        source = _stable_source_key(data.get("video_source") or "")
+        try:
+            duration = float(data.get("video_duration_seconds") or 0)
+        except (TypeError, ValueError):
+            duration = 0.0
+        if source and duration > 0:
+            return f"vid:{source}|{duration:.1f}|{len(frames)}".encode("utf-8", "ignore")
         return "\n".join(str(f) for f in frames).encode("utf-8", "ignore")
     return None
 
@@ -2710,7 +2747,8 @@ def _image_context_cache_key(data: dict) -> str:
         "alt": str(data.get("alt_text") or ""),
         "cap": str(data.get("source_caption") or ""),
         "title": str(data.get("page_title") or ""),
-        "url": str(data.get("page_url") or ""),
+        # Volatile query strings/fragments must not bust the cache key.
+        "url": _stable_source_key(data.get("page_url") or ""),
         "ctx": str(data.get("page_context") or ""),
     }
     if not any(parts.values()):

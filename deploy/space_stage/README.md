@@ -94,6 +94,18 @@ curl -s https://<your-space-subdomain>.hf.space/predict/image/deep \
   -d '{"image_base64": "data:image/png;base64,...", "no_cache": true}'
 ```
 
+## Origin policy
+
+Only `https://getrinse.tech` and `https://app.getrinse.tech` may call the API
+from a browser; every other browser origin gets `403 Forbidden origin`, and a
+request with no browser origin needs the `API_KEY` bearer token. Loopback
+stays allowed for local development.
+
+One platform limit is worth knowing: Hugging Face's edge proxy answers CORS
+preflights and stamps `Access-Control-Allow-Origin` for the requesting origin
+on every response, before the app runs. That header is therefore not a
+guarantee — the enforcement is the 403 the app returns for foreign origins.
+
 ## Notes & limitations
 
 - The Space is stateless: the SQLite scan cache lives in the container and
