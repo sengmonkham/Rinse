@@ -43,6 +43,7 @@ interface UsageAllowance {
 
 interface AccountState {
   signedIn: boolean;
+  isPaying?: boolean;
   email: string;
   plan: string;
   usage: {
@@ -173,15 +174,14 @@ export default function Popup() {
           apiUrl: result.settings.apiUrl || DEPLOYED_API_URL,
           webAppUrl: result.settings.webAppUrl || defaultWebAppUrl(),
         });
-        // A development build that still carries the production URL from an
-        // earlier default moves to the local server until an account exists.
-        const builtIn = defaultWebAppUrl();
-        const storedUrl = result.settings.webAppUrl || builtIn;
-        setWebAppUrl(
-          !result.settings.authToken && storedUrl === WEB_APP_URL && builtIn !== WEB_APP_URL
-            ? builtIn
-            : storedUrl
-        );
+        // Sign-in always uses the real RINSE website. A saved localhost dev
+        // URL from an older build is replaced.
+        const storedUrl = String(result.settings.webAppUrl || "").trim();
+        const target = !storedUrl || /localhost|127\.0\.0\.1/i.test(storedUrl) ? WEB_APP_URL : storedUrl;
+        setWebAppUrl(target);
+        if (target !== storedUrl) {
+          chrome.storage.local.set({ settings: { ...result.settings, webAppUrl: target } });
+        }
       }
     });
 
@@ -273,34 +273,6 @@ export default function Popup() {
     });
   }, []);
 
-  // Switch where scan verdicts come from (deployed Space or local dev server)
-  const handleSelectTarget = useCallback((target: 'deployed' | 'local') => {
-    setSettings(prev => ({ ...prev, apiTarget: target }));
-    if (!IS_CHROME_EXT) return;
-    chrome.storage.local.get(['settings'], (result: any) => {
-      const updated = { ...(result.settings || {}), apiTarget: target };
-      chrome.storage.local.set({ settings: updated });
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs: any[]) => {
-        const tab = tabs[0];
-        if (tab?.id) {
-          chrome.tabs.sendMessage(tab.id, { action: 'updateSettings', settings: updated });
-        }
-      });
-      chrome.runtime.sendMessage({ action: 'checkBackend' }, (response: MessageResponse) => {
-        if (response?.status === 'success' && response.data) {
-          setDevStats(prev => ({ ...prev, backend: response.data as BackendStatus, apiTarget: target }));
-        }
-        chrome.storage.local.get(['deployedBackendStatus', 'localBackendStatus'], (res: any) => {
-          setDevStats(prev => ({
-            ...prev,
-            deployedBackend: res.deployedBackendStatus ?? prev.deployedBackend,
-            localBackend: res.localBackendStatus ?? prev.localBackend,
-          }));
-        });
-      });
-    });
-  }, []);
-
   // Toggle extension on/off
   const handleToggleExtension = useCallback((enabled: boolean) => {
     setExtensionEnabled(enabled);
@@ -335,19 +307,23 @@ export default function Popup() {
     }
   }, [hideAI]);
 
-  // Open the web app's connect page; it verifies the browser session and
-  // hands the extension a token. Save the typed URL first so local testing
-  // (http://localhost:3000) works without opening Settings.
+  // Open the real RINSE website sign-in page. After the user signs in there,
+  // the website's session connects the extension automatically.
   const handleConnect = useCallback(() => {
     if (!IS_CHROME_EXT) return;
-    const target = (webAppUrl || defaultWebAppUrl()).trim().replace(/\/+$/, '');
+    const target = defaultWebAppUrl();
     chrome.storage.local.get(['settings'], (result: any) => {
       const updated = { ...(result.settings || {}), webAppUrl: target };
       chrome.storage.local.set({ settings: updated }, () => {
         chrome.runtime.sendMessage({ action: 'openConnectPage' });
       });
     });
-  }, [webAppUrl]);
+  }, []);
+
+  const handleUpgrade = useCallback(() => {
+    if (!IS_CHROME_EXT) return;
+    chrome.tabs.create({ url: `${defaultWebAppUrl()}/pricing` });
+  }, []);
 
   const handleDisconnect = useCallback(() => {
     if (!IS_CHROME_EXT) return;
@@ -365,7 +341,11 @@ export default function Popup() {
   );
 
   const isInternal = currentTab.url?.startsWith('chrome://') || currentTab.url?.startsWith('chrome-extension://');
-  const isDisabled = !extensionEnabled || !account.signedIn;
+  const hasPaidPlan = Boolean(
+    account.signedIn &&
+      (account.isPaying || (account.plan && account.plan.toLowerCase() !== 'free'))
+  );
+  const isDisabled = !extensionEnabled || !hasPaidPlan;
 
   // "Text 18k words left · Images 12 left · Videos 20 left"
   const usageLine = (() => {
@@ -417,26 +397,13 @@ export default function Popup() {
         </label>
       </div>
 
-      {/* Backend target — where scan verdicts come from */}
+      {/* Scan routing — fixed behavior */}
       <div className="popup-target">
-        <span className="popup-target-label">Results from</span>
-        <div className="popup-target-group">
-          <button
-            type="button"
-            className={`popup-target-btn ${settings.apiTarget === 'deployed' ? 'active' : ''}`}
-            onClick={() => handleSelectTarget('deployed')}
-            disabled={isDisabled}
-          >
-            Deployed
-          </button>
-          <button
-            type="button"
-            className={`popup-target-btn ${settings.apiTarget === 'local' ? 'active' : ''}`}
-            onClick={() => handleSelectTarget('local')}
-            disabled={isDisabled}
-          >
-            Local
-          </button>
+        <span className="popup-target-label">Scanning</span>
+        <div style={{ fontSize: '10px', textAlign: 'right', lineHeight: 1.45 }}>
+          Page images and text: local
+          <br />
+          Alt + pointer image/video: HF Space
         </div>
       </div>
 
@@ -562,19 +529,31 @@ export default function Popup() {
         </span>
       </div>
 
-      {/* Account — the extension needs a signed-in RINSE account */}
+      {/* Account — the extension needs a signed-in paying RINSE account */}
       <div className="popup-account">
         <div className="popup-account-row">
           <span className="popup-account-email" title={account.email || ''}>
             {account.signedIn ? account.email || 'Signed in' : 'Not signed in'}
           </span>
           {account.signedIn && (
-            <span className="popup-account-plan">{account.plan.toUpperCase()}</span>
+            <span className="popup-account-plan">{(account.plan || 'free').toUpperCase()}</span>
           )}
         </div>
-        {account.signedIn ? (
+        {account.signedIn && hasPaidPlan ? (
           <>
             {usageLine && <div className="popup-account-usage">{usageLine}</div>}
+            <button type="button" className="popup-account-link" onClick={handleDisconnect}>
+              Disconnect
+            </button>
+          </>
+        ) : account.signedIn ? (
+          <>
+            <div className="popup-account-usage">
+              Free accounts cannot use RINSE scanning. Upgrade to a paid plan to scan pages, images and video.
+            </div>
+            <button type="button" className="popup-connect-btn" onClick={handleUpgrade}>
+              Upgrade to a paid plan
+            </button>
             <button type="button" className="popup-account-link" onClick={handleDisconnect}>
               Disconnect
             </button>
@@ -584,19 +563,6 @@ export default function Popup() {
             <button type="button" className="popup-connect-btn" onClick={handleConnect}>
               Sign in to RINSE
             </button>
-            <input
-              type="text"
-              className="popup-webapp-input"
-              value={webAppUrl}
-              onChange={(e) => setWebAppUrl(e.target.value)}
-              onBlur={() => {
-                const target = (webAppUrl || defaultWebAppUrl()).trim().replace(/\/+$/, '');
-                setWebAppUrl(target);
-                updateSetting('webAppUrl', target);
-              }}
-              placeholder={WEB_APP_URL}
-              title="RINSE web app URL. Use http://localhost:3000 for local testing."
-            />
             <div className="popup-webapp-hint">Opens {webAppUrl}/extension/connect</div>
           </>
         )}

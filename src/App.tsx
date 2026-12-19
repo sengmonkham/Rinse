@@ -78,6 +78,10 @@ const normalizeSettings = (saved: Partial<AppSettings>): AppSettings => {
   if (!(merged.apiUrl2 || "").trim()) {
     merged.apiUrl2 = DEPLOYED_API_URL_2;
   }
+  // Sign-in always uses the real RINSE website, not a local dev server.
+  if (!(merged.webAppUrl || "").trim() || /localhost|127\.0\.0\.1/.test(merged.webAppUrl || "")) {
+    merged.webAppUrl = WEB_APP_URL;
+  }
   return merged;
 };
 
@@ -210,7 +214,10 @@ export default function App() {
         if (!data) throw new Error("No account route answered");
         const plan = data.plan || data.user?.plan || data.subscription?.plan || "free";
         const isPaying = Boolean(
-          data.is_paying ?? data.isPaying ?? data.subscription?.active ?? (plan !== "free")
+          (plan && String(plan).toLowerCase() !== "free") ||
+            data.is_paying === true ||
+            data.isPaying === true ||
+            data.subscription?.active === true
         );
         const syncedState: SubscriptionState = {
           isPaying,

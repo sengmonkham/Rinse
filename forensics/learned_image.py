@@ -247,7 +247,18 @@ def analyze_learned_image(img: Image.Image) -> Dict[str, Any]:
     p = probabilities[head_name]
     score = int(round(probability_to_score(p)))
     if head_name == "photoreal":
-        score = min(score, int(heads.get("photoreal", {}).get("score_cap", 79)))
+        # The single-head photoreal cap (79) exists because that head overlaps
+        # with real photos. When an independently trained head (pixel-stats
+        # photo head or CLIP render head) ALSO agrees strongly (>= 0.90), the
+        # corroboration lifts the cap and the fused score can reach the
+        # synthetic band.
+        corroboration = max(
+            probabilities.get("photo", 0.0), probabilities.get("render", 0.0)
+        )
+        if corroboration >= 0.90:
+            score = int(round(probability_to_score(max(p, corroboration))))
+        else:
+            score = min(score, int(heads.get("photoreal", {}).get("score_cap", 79)))
     metrics = {
         "render_probability": round(float(probabilities["render"]), 4)
         if "render" in probabilities else None,

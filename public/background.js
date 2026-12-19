@@ -90,16 +90,10 @@ const SECOND_API_URL = "https://senkmonkham-rinse-detector-2.hf.space";
 // place. Local metadata checks never call it and cost nothing.
 const WEB_APP_URL = "https://app.getrinse.tech";
 
-// A packaged extension (Chrome adds update_url) talks to production; an
-// unpacked development build talks to the local Next.js server by default.
-// The URL stays editable in the popup.
+// The extension always signs in on the real RINSE website. Local development
+// servers are not used unless a developer explicitly types one.
 function defaultWebAppUrl() {
-  try {
-    const manifest = chrome.runtime.getManifest ? chrome.runtime.getManifest() : null;
-    return manifest && manifest.update_url ? WEB_APP_URL : "http://localhost:3000";
-  } catch (e) {
-    return WEB_APP_URL;
-  }
+  return WEB_APP_URL;
 }
 
 // --- Deployed-backend keep-alive -------------------------------------------
@@ -195,20 +189,14 @@ chrome.runtime.onInstalled.addListener(() => {
       });
     }
 
-    // Older installs have no web app URL saved. Fill in the product host;
-    // a localhost URL is deliberately kept for local testing.
+    // Older installs may have no web app URL or a localhost dev URL. The
+    // extension now always signs in on the real RINSE website.
     if (result.settings) {
-      const fallback = defaultWebAppUrl();
-      const storedUrl = result.settings.webAppUrl;
-      // Fill a missing URL. A development build that still carries the
-      // production URL from an earlier default also moves to localhost, as
-      // long as no account is connected yet.
-      const shouldReplace =
-        !storedUrl ||
-        (fallback !== WEB_APP_URL && storedUrl === WEB_APP_URL && !result.settings.authToken);
-      if (shouldReplace) {
+      const storedUrl = String(result.settings.webAppUrl || "").trim();
+      const isLocal = /localhost|127\.0\.0\.1/i.test(storedUrl);
+      if (!storedUrl || isLocal) {
         chrome.storage.local.set({
-          settings: { ...result.settings, webAppUrl: fallback }
+          settings: { ...result.settings, webAppUrl: WEB_APP_URL }
         });
       }
     }
@@ -388,6 +376,21 @@ function postToBackend(settings, path, payload, timeoutMs = 150000) {
   });
 }
 
+// Direct Hugging Face Space route for on-demand (Alt + pointer) image/video
+// scans. This never goes through the RINSE website and never uses the local
+// developer server.
+function hfBaseUrl(settings) {
+  const raw = String((settings && settings.apiUrl) || "").trim();
+  const cleaned = normalizeBackendBase(raw);
+  if (cleaned && !/localhost|127\.0\.0\.1/.test(cleaned)) return cleaned;
+  return DEPLOYED_API_URL;
+}
+
+function postToHfDirect(settings, path, payload, timeoutMs = 150000) {
+  const direct = { ...(settings || {}), apiTarget: "deployed", apiUrl: hfBaseUrl(settings) };
+  return postToBackend(direct, path, payload, timeoutMs);
+}
+
 // POST one scan to the RINSE web app. The web app authenticates the signed-in
 // user, enforces the plan allowance, meters the scan, and calls the detector.
 // Local metadata triage in content.js never reaches this function, so it is
@@ -395,12 +398,88 @@ function postToBackend(settings, path, payload, timeoutMs = 150000) {
 let quotaBlockedUntil = 0;
 let quotaBlockedMessage = "";
 
+// Scan through the real website's signed-in session. An open website tab runs
+// the same-origin request; the web app checks the plan and meters the scan.
+function postScanViaWebSession(settings, mode, payload, timeoutMs = 180000) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(["extensionAuth"], (result) => {
+      const auth = result.extensionAuth || {};
+      if (!auth.viaSession || !auth.signedIn) {
+        const err = new Error("Sign in to RINSE to scan.");
+        err.unauthorized = true;
+        reject(err);
+        return;
+      }
+      if (!authIsPaying(auth)) {
+        const err = new Error("RINSE scanning needs a paid plan. Upgrade your account to continue.");
+        err.quota = true;
+        reject(err);
+        return;
+      }
+      if (Date.now() < quotaBlockedUntil) {
+        const err = new Error(quotaBlockedMessage || "Your RINSE plan allowance is used up.");
+        err.quota = true;
+        reject(err);
+        return;
+      }
+      findOrOpenWebAppTab(settings).then((tab) => {
+        if (!tab || !tab.id) {
+          reject(new Error("Open the RINSE sign-in page and sign in again."));
+          return;
+        }
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error("The RINSE website did not answer in time."));
+        }, timeoutMs);
+        const finish = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          fn(value);
+        };
+        sendToTab(tab.id, { action: "webScan", body: { mode, ...payload } }, 0).then(({ response, error }) => {
+          if (error || !response) {
+            finish(reject, new Error("Open the RINSE sign-in page and sign in to scan."));
+            return;
+          }
+          const status = response.status;
+          const data = response.data || null;
+          if (response.ok) {
+            quotaBlockedUntil = 0;
+            if (data && data.usage) rememberScanUsage(data.usage);
+            finish(resolve, data);
+            return;
+          }
+          if (status === 401) {
+            clearExtensionAuth();
+            const err = new Error("Sign in to RINSE to scan.");
+            err.unauthorized = true;
+            finish(reject, err);
+            return;
+          }
+          if (data && data.used !== undefined && data.limit !== undefined) {
+            rememberScanUsage(data);
+          }
+          const err = new Error((data && data.error) || `Scan failed (HTTP ${status}).`);
+          err.quota = Boolean(data && (data.code === "quota_exceeded" || data.code === "plan_required"));
+          err.status = status;
+          if (err.quota) {
+            quotaBlockedUntil = Date.now() + 10 * 60_000;
+            quotaBlockedMessage = err.message;
+          }
+          finish(reject, err);
+        });
+      }).catch((err) => reject(err));
+    });
+  });
+}
+
 function postScanViaWeb(settings, mode, payload, timeoutMs = 180000) {
   const token = extensionToken(settings);
   if (!token) {
-    const err = new Error("Sign in to RINSE to scan.");
-    err.unauthorized = true;
-    return Promise.reject(err);
+    return postScanViaWebSession(settings, mode, payload, timeoutMs);
   }
   // The plan is exhausted: do not hammer the web app with more requests for
   // the rest of this page scan. Allowances reset on their own period, so the
@@ -611,13 +690,24 @@ function ensureBackendConnected(callback) {
 // must not block the scan.
 function ensureAnyBackendConnected(settings, callback) {
   // Cloud scans go through the RINSE web app, which owns the detector; the
-  // only gate that matters is a signed-in account.
+  // gate is a signed-in account on a paid plan.
   if (resolveBackendBaseUrl(settings) !== LOCAL_API_URL) {
-    if (!extensionToken(settings)) {
-      callback({ connected: false, server: null, error: "sign-in required" });
+    if (extensionToken(settings)) {
+      callback({ connected: true, server: null, error: null });
       return;
     }
-    callback({ connected: true, server: null, error: null });
+    chrome.storage.local.get(["extensionAuth"], (result) => {
+      const auth = result.extensionAuth || {};
+      if (!auth.viaSession || !auth.signedIn) {
+        callback({ connected: false, server: null, error: "sign-in required" });
+        return;
+      }
+      if (!authIsPaying(auth)) {
+        callback({ connected: false, server: null, error: "paid plan required" });
+        return;
+      }
+      callback({ connected: true, server: null, error: null });
+    });
     return;
   }
   chrome.storage.local.get(["backendStatus"], (result) => {
@@ -647,16 +737,68 @@ function ensureAnyBackendConnected(settings, callback) {
   });
 }
 
-// Base URL of the RINSE web app (no trailing slash).
+// Base URL of the RINSE web app (no trailing slash). A saved localhost dev
+// URL is ignored so sign-in and scans always go to the real product site.
 function webAppBase(settings) {
   const raw = String((settings && settings.webAppUrl) || defaultWebAppUrl()).trim();
-  return (raw || defaultWebAppUrl()).replace(/\/+$/, "");
+  if (!raw || /localhost|127\.0\.0\.1/i.test(raw)) return WEB_APP_URL;
+  return raw.replace(/\/+$/, "");
+}
+
+// Any plan other than "free" is a paying plan. The account endpoints report
+// is_paying for Pro only, so the plan name is the reliable field.
+function planIsPaying(plan, data) {
+  const name = String(plan || "free").trim().toLowerCase();
+  if (name && name !== "free") return true;
+  return Boolean(
+    data &&
+      (data.is_paying === true ||
+        data.isPaying === true ||
+        (data.subscription && data.subscription.active === true))
+  );
+}
+
+function authIsPaying(auth) {
+  if (!auth) return false;
+  const plan = String(auth.plan || "free").trim().toLowerCase();
+  return Boolean(auth.isPaying === true || (plan && plan !== "free"));
 }
 
 // The signed-in user's extension token, minted by the web app after the user
 // signs in there. Empty means "not connected".
 function extensionToken(settings) {
   return String((settings && settings.authToken) || "").trim();
+}
+
+// Find an open RINSE website tab, or open a quiet one on the real site. A
+// same-origin page there can call the web app's session routes with the
+// browser's normal cookies.
+function findWebAppTab(settings) {
+  return new Promise((resolve) => {
+    const base = webAppBase(settings);
+    chrome.tabs.query({}, (tabs) => {
+      const hit = (tabs || []).find(
+        (t) => t && t.id && t.url && (t.url === base || t.url.startsWith(base + "/"))
+      );
+      resolve(hit || null);
+    });
+  });
+}
+
+function findOrOpenWebAppTab(settings) {
+  return findWebAppTab(settings).then((hit) => {
+    if (hit) return hit;
+    return new Promise((resolve) => {
+      const base = webAppBase(settings);
+      chrome.tabs.create({ url: `${base}/account`, active: false }, (tab) => {
+        if (!tab || !tab.id) {
+          resolve(null);
+          return;
+        }
+        setTimeout(() => resolve(tab), 1200);
+      });
+    });
+  });
 }
 
 // Tell every open tab that the account state changed so the content script can
@@ -689,8 +831,11 @@ function clearExtensionAuth(sendResponse) {
     const auth = {
       signedIn: false,
       email: "",
+      name: "",
       plan: "free",
+      isPaying: false,
       usage: null,
+      viaSession: false,
       error: "Sign in to RINSE to use the extension.",
       checkedAt: Date.now()
     };
@@ -704,19 +849,127 @@ function clearExtensionAuth(sendResponse) {
   });
 }
 
+// Refresh the signed-in website session through a RINSE website tab. When no
+// website tab is open, one is opened quietly for the check and closed again
+// right after, so a stale cached plan can still refresh. Returns the stored
+// account when the check cannot run.
+function refreshWebSessionViaTab(settings, sendResponse) {
+  const fallback = () => {
+    chrome.storage.local.get(["extensionAuth", "subscriptionState"], (stored) => {
+      const auth = stored.extensionAuth || {
+        signedIn: false,
+        email: "",
+        name: "",
+        plan: "free",
+        isPaying: false,
+        usage: null,
+        viaSession: false,
+        error: null,
+        checkedAt: Date.now()
+      };
+      if (sendResponse) {
+        sendResponse({
+          status: "success",
+          data: stored.subscriptionState || freeSubscriptionState(),
+          auth,
+          unauthenticated: !auth.signedIn
+        });
+      }
+    });
+  };
+  findWebAppTab(settings).then((existing) => {
+    if (existing && existing.id) return { tab: existing, created: false };
+    return findOrOpenWebAppTab(settings).then((tab) => ({ tab, created: true }));
+  }).then(({ tab, created }) => {
+    const closeCreated = () => {
+      if (created && tab && tab.id) {
+        try { chrome.tabs.remove(tab.id); } catch (e) { /* tab already closed */ }
+      }
+    };
+    if (!tab || !tab.id) {
+      fallback();
+      return;
+    }
+    sendToTab(tab.id, { action: "webFetchAccount" }, 0).then(({ response, error }) => {
+      closeCreated();
+      if (error || !response || response.status !== "success" || !response.data) {
+        fallback();
+        return;
+      }
+      const data = response.data;
+      if (!data.signedIn) {
+        const auth = {
+          signedIn: false,
+          email: "",
+          name: "",
+          plan: "free",
+          isPaying: false,
+          usage: null,
+          viaSession: false,
+          error: null,
+          checkedAt: Date.now()
+        };
+        chrome.storage.local.set(
+          { subscriptionState: freeSubscriptionState(), extensionAuth: auth },
+          () => {
+            broadcastAuthChanged(auth);
+            if (sendResponse) sendResponse({ status: "success", data: freeSubscriptionState(), auth, unauthenticated: true });
+          }
+        );
+        return;
+      }
+      const plan = String(data.plan || "free").toLowerCase();
+      const isPaying = authIsPaying({ plan, isPaying: data.isPaying });
+      const state = {
+        isPaying,
+        plan,
+        status: isPaying ? "active" : "inactive",
+        expiresAt: null,
+        licenseKey: null,
+        lastChecked: Date.now()
+      };
+      const auth = {
+        signedIn: true,
+        email: data.email || "",
+        name: data.name || "",
+        plan,
+        isPaying,
+        usage: data.usage || null,
+        viaSession: true,
+        error: null,
+        checkedAt: Date.now()
+      };
+      chrome.storage.local.set({ subscriptionState: state, extensionAuth: auth }, () => {
+        broadcastAuthChanged(auth);
+        if (sendResponse) sendResponse({ status: "success", data: state, auth });
+      });
+    });
+  });
+}
+
 // Verify the signed-in state against the web app and refresh plan + usage.
 // The web app is the only place that decides which plan a user has.
 function checkSubscriptionStatus(sendResponse) {
-  chrome.storage.local.get(["settings", "subscriptionState"], (result) => {
+  chrome.storage.local.get(["settings", "subscriptionState", "extensionAuth"], (result) => {
     const settings = result.settings || {};
     const token = extensionToken(settings);
+    const storedAuth = result.extensionAuth || {};
 
     if (!token) {
+      // Connected through the real website's sign-in session (no extension
+      // token yet on this deployment). Refresh through the website tab.
+      if (storedAuth.viaSession && storedAuth.signedIn) {
+        refreshWebSessionViaTab(settings, sendResponse);
+        return;
+      }
       const auth = {
         signedIn: false,
         email: "",
+        name: "",
         plan: "free",
+        isPaying: false,
         usage: null,
+        viaSession: false,
         error: null,
         checkedAt: Date.now()
       };
@@ -729,10 +982,11 @@ function checkSubscriptionStatus(sendResponse) {
       return;
     }
 
-    // The web app moved its account routes: /api/v1/me carries the plan and
-    // the old /api/v1/extension/me path now answers 404. Ask the current route
-    // first, then the legacy one, so an older deployment still works.
-    const profileRoutes = ["/api/v1/me", "/api/v1/extension/me"];
+    // The extension token is accepted by /api/v1/extension/me, which returns
+    // the plan, the paying flag and the usage allowances in one response.
+    // /api/v1/me only reads the website cookie session and answers 401 to a
+    // bearer token, so it is only a fallback for older deployments.
+    const profileRoutes = ["/api/v1/extension/me", "/api/v1/me"];
     const askProfile = (index, lastStatus) => {
       if (index >= profileRoutes.length) {
         const err = new Error(lastStatus === 401 ? "unauthorized" : "No account route answered.");
@@ -762,9 +1016,7 @@ function checkSubscriptionStatus(sendResponse) {
           (data.user && data.user.plan) ||
           (data.subscription && data.subscription.plan) ||
           "free";
-        const isPaying = Boolean(
-          data.is_paying ?? data.isPaying ?? data.subscription?.active ?? (plan !== "free")
-        );
+        const isPaying = planIsPaying(plan, data);
         // /api/v1/me carries the plan; the usage counters live at /api/v1/usage.
         let usage = data.usage || data.user?.usage || null;
         if (!usage) {
@@ -792,7 +1044,9 @@ function checkSubscriptionStatus(sendResponse) {
           email: (data.user && data.user.email) || data.email || "",
           name: (data.user && data.user.name) || data.name || "",
           plan,
+          isPaying,
           usage,
+          viaSession: false,
           error: null,
           checkedAt: Date.now()
         };
@@ -813,13 +1067,15 @@ function checkSubscriptionStatus(sendResponse) {
           email: "",
           name: "",
           plan: "free",
+          isPaying: false,
           usage: null,
+          viaSession: false,
           error: err.message,
           checkedAt: Date.now()
         };
         chrome.storage.local.get(["extensionAuth"], (stored) => {
           const previous = (stored && stored.extensionAuth) || {};
-          const merged = { ...previous, ...auth, plan: previous.plan || auth.plan };
+          const merged = { ...previous, ...auth, plan: previous.plan || auth.plan, isPaying: previous.isPaying || false, viaSession: previous.viaSession || false };
           chrome.storage.local.set({ extensionAuth: merged }, () => {
             broadcastAuthChanged(merged);
             if (sendResponse) sendResponse({ status: "success", auth: merged });
@@ -1058,13 +1314,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     chrome.storage.local.get(["settings"], (result) => {
       const settings = result.settings || {};
 
-      if (settings.apiMode !== "cloud") {
+      // Alt/Option + pointer image scans go straight to the HF Space. Automatic
+      // page images are scored locally in content.js and never reach this.
+      if (settings.apiMode !== "cloud" && !request.directHf) {
         sendResponse({
           status: "backend_offline",
           found: false,
           connected: false,
           url: imgUrl,
-          error: "Heuristics (Offline) mode does not scan images — switch to Cloud Detector mode in Settings."
+          error: "Heuristics (Offline) mode does not use a network image scan."
         });
         return;
       }
@@ -1098,101 +1356,47 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (pickStr(ctx.page_url, 500)) body.page_url = pickStr(ctx.page_url, 500);
       if (pickStr(ctx.page_context, 1500)) body.page_context = pickStr(ctx.page_context, 1500);
 
-      // Health gate: confirm at least one backend is live before scanning
-      // (cached /health result when fresh, else probe each backend in turn).
-      ensureAnyBackendConnected(settings, (health) => {
-        if (!health.connected) {
-          const signedOut = health.error === "sign-in required";
-          sendResponse({
-            status: "backend_offline",
-            found: false,
-            connected: false,
-            url: imgUrl,
-            error: signedOut
-              ? "Sign in to RINSE to scan images."
-              : `Not connected to the internet — no detection backend is reachable (${health.error || "no response"}). No local scanning is performed.`
-          });
-          return;
-        }
-
-        // Cloud scans go through the RINSE web app (metered, plan-checked);
-        // the local developer server is called directly.
-        const cloud = resolveBackendBaseUrl(settings) !== LOCAL_API_URL;
+      // Alt/Option + pointer image scan: call the HF Space directly. There is no
+      // website call and no account/usage request in this path.
+      (async () => {
+        let lastErr = null;
         const postPredict = async (payload) => {
-          const data = cloud
-            ? await postScanViaWeb(settings, "image", imageScanPayload(payload), 150000)
-            : await postToBackend(settings, "/predict", payload, 150000);
+          const data = await postToHfDirect(settings, "/predict", payload, 150000);
           return verdictResponse(data, imgUrl);
         };
-
-        (async () => {
-          let lastErr = null;
-          // Relay the bytes from the browser first when the page URL is a
-          // normal http(s) image. Some CDNs (pbs.twimg.com and other social
-          // media hosts) reject the backend's server-side download while the
-          // browser already has the image. The backend still runs 100% of the
-          // analysis; sending the bytes guarantees every visible image is
-          // really scanned instead of failing quietly.
-          // The same bytes are checked for AI watermark/C2PA markers first: a
-          // marker hit is a finished verdict and costs no scan allowance.
-          if (!imgUrl.startsWith("data:")) {
-            const relay = await relayImage(imgUrl);
-            if (relay && relay.marker && relay.marker.hit) {
-              sendResponse(markerVerdictResponse(relay.marker, imgUrl));
-              return;
-            }
-            if (relay) {
-              try {
-                sendResponse(await postPredict({ image_base64: relay.dataUrl, ...body }));
-                return;
-              } catch (err) {
-                // An auth or quota refusal is final: do not retry it as a URL.
-                if (!(err && (err.unauthorized || err.quota))) lastErr = err;
-                else {
-                  sendResponse({
-                    status: err.unauthorized ? "backend_offline" : "error",
-                    found: false,
-                    connected: !err.unauthorized,
-                    url: imgUrl,
-                    error: err.message
-                  });
-                  return;
-                }
-              }
-            }
-          }
-          try {
-            sendResponse(await postPredict(body));
+        // Relay the bytes from the browser first when the page URL is a normal
+        // http(s) image. Some CDNs reject a server-side download while the
+        // browser already has the image. The same bytes are checked for AI
+        // watermark/C2PA markers first: a marker hit is a finished verdict.
+        if (!imgUrl.startsWith("data:")) {
+          const relay = await relayImage(imgUrl);
+          if (relay && relay.marker && relay.marker.hit) {
+            sendResponse(markerVerdictResponse(relay.marker, imgUrl));
             return;
-          } catch (err) {
-            lastErr = err;
           }
-          // NOTE: the byte-relay fallback below must keep the context fields -
-          // it rebuilds the payload as { image_base64: dataUrl, ...body } so
-          // alt/caption context survives the relay.
-          const serverFetchFailed = lastErr &&
-            /failed to load image|failed to download|http 40[134]|forbidden|connection|timed? ?out|timeout/i
-              .test(lastErr.message || "");
-          if (!imgUrl.startsWith("data:") && serverFetchFailed) {
-            const relay = await relayImage(imgUrl);
-            if (relay) {
-              try {
-                sendResponse(await postPredict({ image_base64: relay.dataUrl, ...body }));
-                return;
-              } catch (err2) {
-                lastErr = err2;
-              }
+          if (relay) {
+            try {
+              sendResponse(await postPredict({ image_base64: relay.dataUrl, ...body }));
+              return;
+            } catch (err) {
+              lastErr = err;
             }
           }
-          sendResponse({
-            status: "error",
-            found: false,
-            connected: true,
-            url: imgUrl,
-            error: lastErr && lastErr.message ? lastErr.message : "Image analysis request failed."
-          });
-        })();
-      });
+        }
+        try {
+          sendResponse(await postPredict(body));
+          return;
+        } catch (err) {
+          lastErr = err;
+        }
+        sendResponse({
+          status: "error",
+          found: false,
+          connected: true,
+          url: imgUrl,
+          error: lastErr && lastErr.message ? lastErr.message : "HF image analysis request failed."
+        });
+      })();
     });
     return true; // Keep message channel open for async response
   }
@@ -1206,7 +1410,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     chrome.storage.local.get(["settings"], (result) => {
       const settings = result.settings || {};
       const frames = request.frames || [];
-      if (settings.apiMode !== "cloud" || frames.length < 3) {
+      if ((settings.apiMode !== "cloud" && !request.directHf) || frames.length < 3) {
         sendResponse({ status: "success", found: false });
         return;
       }
@@ -1225,15 +1429,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           isFinite(request.videoDurationSeconds) && request.videoDurationSeconds > 0) {
         payload.video_duration_seconds = request.videoDurationSeconds;
       }
-      const cloud = resolveBackendBaseUrl(settings) !== LOCAL_API_URL;
-      const analysis = cloud
-        ? postScanViaWeb(settings, "video", {
-            framesBase64: frames,
-            frameIntervalSeconds: payload.frame_interval_seconds,
-            videoSource: payload.video_source,
-            videoDurationSeconds: payload.video_duration_seconds
-          }, 180000)
-        : postToBackend(settings, "/predict/video/deep", payload, 180000);
+      // Video scans are on-demand only: call the HF Space directly.
+      const analysis = postToHfDirect(settings, "/predict/video/deep", payload, 180000);
       analysis
         .then((data) => {
           sendResponse(verdictResponse(data, request.url));
@@ -1253,7 +1450,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // source itself and resolves platform pages via yt-dlp when installed.
     chrome.storage.local.get(["settings"], (result) => {
       const settings = result.settings || {};
-      if (settings.apiMode !== "cloud" || !request.url) {
+      if ((settings.apiMode !== "cloud" && !request.directHf) || !request.url) {
         sendResponse({ status: "success", found: false });
         return;
       }
@@ -1266,16 +1463,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (pickStr(ctx.page_title, 200)) payload.page_title = pickStr(ctx.page_title, 200);
       if (pickStr(ctx.page_url, 500)) payload.page_url = pickStr(ctx.page_url, 500);
       if (pickStr(ctx.page_context, 1500)) payload.page_context = pickStr(ctx.page_context, 1500);
-      const cloud = resolveBackendBaseUrl(settings) !== LOCAL_API_URL;
-      const analysis = cloud
-        ? postScanViaWeb(settings, "video", {
-            videoUrl: request.url,
-            sourceCaption: payload.source_caption,
-            pageTitle: payload.page_title,
-            pageUrl: payload.page_url,
-            pageContext: payload.page_context
-          }, 180000)
-        : postToBackend(settings, "/predict/video/deep", payload, 180000);
+      // Video URL scans are on-demand only: call the HF Space directly.
+      const analysis = postToHfDirect(settings, "/predict/video/deep", payload, 180000);
       analysis
         .then((data) => {
           sendResponse(verdictResponse(data, request.url));
@@ -1289,22 +1478,79 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true; // Keep message channel open for async response
   }
   
+  else if (request.action === "analyzeText") {
+    // StoryScope narrative-structure text detector (/predict/storyscope).
+    // Runs the offline rule-based engine by default; no image/video payload.
+    const text = typeof request.text === "string" ? request.text.trim() : "";
+    if (!text) {
+      sendResponse({ status: "error", error: "No text provided." });
+      return false;
+    }
+    chrome.storage.local.get(["settings"], (result) => {
+      const settings = result.settings || {};
+      // Page text scanning runs locally in content.js. If this handler is ever
+      // called directly, it uses the HF Space and never the RINSE website.
+      const requestText = postToHfDirect(settings, "/predict/storyscope", { text: text.slice(0, 100000) }, 60000)
+        .then((data) => (data && data.verdict) || data);
+      requestText
+        .then((v) => {
+          if (!v || typeof v.score !== "number") {
+            sendResponse({ status: "error", error: "StoryScope returned an invalid verdict." });
+            return;
+          }
+          sendResponse({
+            status: "success",
+            found: true,
+            score: v.score,
+            label: v.label,
+            reasons: Array.isArray(v.reasons) ? v.reasons : [],
+            storyscope: {
+              engine: v.engine || "storyscope",
+              mode: v.mode || "heuristic",
+              feature_source: v.feature_source || "",
+              model: v.model || "",
+              probability: v.probability,
+              features_extracted: v.features_extracted,
+              features_total: v.features_total,
+              dimensions: Array.isArray(v.dimensions) ? v.dimensions : [],
+              top_tells: Array.isArray(v.top_tells) ? v.top_tells : [],
+              warnings: Array.isArray(v.warnings) ? v.warnings : [],
+              latency_ms: v.latency_ms || null
+            }
+          });
+        })
+        .catch((err) => {
+          sendResponse({
+            status: "error",
+            found: false,
+            error: (err && err.message) || "StoryScope request failed."
+          });
+        });
+    });
+    return true; // Keep message channel open for async response
+  }
+
   else if (request.action === "getAuthState") {
-    // A stored token means "connected": the web app checks it on every scan,
-    // so a failed profile refresh (sleeping server, offline network) must not
-    // switch the extension off. Only a 401 clears the token.
-    chrome.storage.local.get(["extensionAuth", "settings", "scanQuota"], (result) => {
+    // A stored token or a signed-in website session means "connected": the
+    // web app checks the account on every scan, so a failed profile refresh
+    // (offline network) must not switch the extension off. Only 401 clears it.
+    chrome.storage.local.get(["extensionAuth", "settings", "scanQuota", "subscriptionState"], (result) => {
       const settings = result.settings || {};
       const auth = result.extensionAuth || {};
       const token = extensionToken(settings);
+      const viaSession = Boolean(auth.viaSession && auth.signedIn);
+      const signedIn = Boolean(token || viaSession);
+      const plan = String(auth.plan || (result.subscriptionState && result.subscriptionState.plan) || "free").toLowerCase();
+      const isPaying = signedIn && (authIsPaying({ plan, isPaying: auth.isPaying }) || Boolean(result.subscriptionState && result.subscriptionState.isPaying));
       if (sendResponse) {
         sendResponse({
           status: "success",
           data: {
-            signedIn: Boolean(token),
+            signedIn,
+            isPaying,
             email: auth.email || "",
             name: auth.name || "",
-            plan: auth.plan || "free",
+            plan,
             usage: auth.usage || null,
             quota: result.scanQuota || null,
             error: auth.error || null,
@@ -1313,7 +1559,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         });
       }
       const stale = !auth.checkedAt || Date.now() - auth.checkedAt > 10 * 60_000;
-      if (token && stale) {
+      if (signedIn && stale) {
         // Refresh the plan and usage in the background; the answer above does
         // not wait for the network.
         checkSubscriptionStatus();
@@ -1324,9 +1570,85 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   else if (request.action === "openConnectPage") {
     chrome.storage.local.get(["settings"], (result) => {
-      const url = `${webAppBase(result.settings)}/extension/connect`;
+      const base = webAppBase(result.settings);
+      // The connect page mints a durable extension token for the signed-in
+      // account (it sends a signed-out user to sign-in first).
+      const url = `${base}/extension/connect`;
       chrome.tabs.create({ url }, () => {
         if (sendResponse) sendResponse({ status: "success", url });
+      });
+    });
+    return true;
+  }
+
+  else if (request.action === "webSessionUpdate") {
+    chrome.storage.local.get(["settings"], (result) => {
+      const settings = result.settings || {};
+      let allowed = false;
+      try {
+        const senderOrigin = new URL(sender.tab && sender.tab.url ? sender.tab.url : "").origin;
+        const appOrigin = new URL(webAppBase(settings)).origin;
+        allowed = senderOrigin === appOrigin;
+      } catch (e) {
+        allowed = false;
+      }
+      if (!allowed) {
+        sendResponse({ status: "error", error: "Untrusted origin." });
+        return;
+      }
+      // A stored extension token is the source of truth for the account.
+      // Ignore website-session updates while it exists so a transient read in
+      // a website tab cannot overwrite a paid plan with a stale free one.
+      if (extensionToken(settings)) {
+        sendResponse({ status: "success", ignored: true });
+        return;
+      }
+      if (!request.signedIn) {
+        const auth = {
+          signedIn: false,
+          email: "",
+          name: "",
+          plan: "free",
+          isPaying: false,
+          usage: null,
+          viaSession: false,
+          error: null,
+          checkedAt: Date.now()
+        };
+        chrome.storage.local.set(
+          { subscriptionState: freeSubscriptionState(), extensionAuth: auth },
+          () => {
+            broadcastAuthChanged(auth);
+            sendResponse({ status: "success", auth });
+          }
+        );
+        return;
+      }
+      const plan = String(request.plan || "free").toLowerCase();
+      const isPaying = authIsPaying({ plan, isPaying: request.isPaying });
+      const state = {
+        isPaying,
+        plan,
+        status: isPaying ? "active" : "inactive",
+        expiresAt: null,
+        licenseKey: null,
+        lastChecked: Date.now()
+      };
+      const auth = {
+        signedIn: true,
+        email: request.email || "",
+        name: request.name || "",
+        plan,
+        isPaying,
+        usage: request.usage || null,
+        viaSession: true,
+        error: null,
+        checkedAt: Date.now()
+      };
+      chrome.storage.local.set({ subscriptionState: state, extensionAuth: auth }, () => {
+        console.log("RINSE website session:", auth.email, plan, isPaying);
+        broadcastAuthChanged(auth);
+        sendResponse({ status: "success", data: state, auth });
       });
     });
     return true;

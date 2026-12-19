@@ -1,5 +1,7 @@
 import os
 import io
+import re
+import html
 import json
 import hashlib
 import hmac
@@ -2097,23 +2099,123 @@ def _decode_proxy_original_url(url):
     return None
 
 
-def _download_image_bytes(url, timeout=15):
-    """Stream an image URL to bytes with a size cap. Raises on failure."""
-    headers = {"User-Agent": "RINSEAuthenticityDetector/2.0"}
+_IMAGE_BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+_IMAGE_GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+
+
+def _extract_page_image_urls(html_text):
+    """Extract candidate image URLs from an HTML page (og:image / IG media).
+
+    Instagram post/profile pages need a crawler user agent for the public HTML
+    and put the full-resolution media URL in an embedded JSON
+    ``image_versions2`` block; og:image is only a square preview crop. Prefer
+    the embedded full-size media URL, then og:image / twitter:image, then
+    display_url.
+    """
+    urls = []
+    seen = set()
+
+    def _add(u):
+        if not u:
+            return
+        u = html.unescape(u).strip()
+        if u.startswith("//"):
+            u = "https:" + u
+        if not u.startswith(("http://", "https://")):
+            return
+        if u not in seen:
+            seen.add(u)
+            urls.append(u)
+
+    def _json_string(raw):
+        try:
+            return json.loads('"' + raw + '"')
+        except Exception:
+            return raw.replace("\\/", "/").replace("\\u0026", "&")
+
+    for m in re.finditer(r'"image_versions2"\s*:\s*\{', html_text):
+        block = html_text[m.start():m.start() + 20000]
+        um = re.search(r'"url"\s*:\s*"((?:\\.|[^"\\])*)"', block)
+        if um:
+            _add(_json_string(um.group(1)))
+
+    for m in re.finditer(r'<meta[^>]+>', html_text, re.IGNORECASE):
+        tag = m.group(0)
+        if not re.search(
+            r'(?:property|name)=["\'](?:og:image(?::secure_url)?|twitter:image)["\']',
+            tag,
+            re.IGNORECASE,
+        ):
+            continue
+        cm = re.search(r'content=["\']([^"\']+)["\']', tag, re.IGNORECASE)
+        if cm:
+            _add(cm.group(1))
+
+    for m in re.finditer(r'"display_url"\s*:\s*"((?:\\.|[^"\\])*)"', html_text):
+        _add(_json_string(m.group(1)))
+
+    return urls
+
+
+def _looks_like_html_bytes(data):
+    head = data[:512].lstrip().lower()
+    return head.startswith((b"<!doctype", b"<html"))
+
+
+def _download_image_bytes(url, timeout=15, _allow_page_resolve=True):
+    """Stream an image URL to bytes with a size cap. Raises on failure.
+
+    A page URL (Instagram post, article, ...) is not an image file: when the
+    response is HTML, extract the page's image URL (embedded full-size media or
+    og:image) and download that instead.
+    """
+    if _looks_like_social_page(url):
+        headers = {
+            "User-Agent": _IMAGE_GOOGLEBOT_UA,
+            "Accept": "text/html,application/xhtml+xml,image/avif,image/webp,image/*,*/*;q=0.8",
+        }
+    else:
+        headers = {
+            "User-Agent": _IMAGE_BROWSER_UA,
+            "Accept": "text/html,application/xhtml+xml,image/avif,image/webp,image/*,*/*;q=0.8",
+        }
     resp = requests.get(url, headers=headers, timeout=timeout, stream=True)
     if not resp.ok:
         resp.close()
         raise requests.HTTPError(f"HTTP {resp.status_code} for {url}")
+    content_type = (resp.headers.get("Content-Type") or "").lower()
     chunks = []
     total = 0
     for chunk in resp.iter_content(chunk_size=64 * 1024):
+        if not chunk:
+            continue
         total += len(chunk)
         if total > MAX_IMAGE_BYTES:
             resp.close()
             raise ValueError("Image download too large.")
         chunks.append(chunk)
     resp.close()
-    return b"".join(chunks)
+    data = b"".join(chunks)
+    is_html = "text/html" in content_type or _looks_like_html_bytes(data)
+    if is_html and _allow_page_resolve:
+        page_urls = _extract_page_image_urls(data.decode("utf-8", errors="ignore"))
+        last_err = None
+        for candidate in page_urls:
+            if candidate == url:
+                continue
+            try:
+                return _download_image_bytes(candidate, timeout=timeout, _allow_page_resolve=False)
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+        if last_err is not None:
+            raise last_err
+        raise ValueError(
+            "This URL is a web page with no downloadable image (no og:image or media URL found)."
+        )
+    return data
 
 
 def _load_image_bytes(data):
@@ -2166,9 +2268,13 @@ def _load_image_bytes(data):
                 # users; skip the network download when we fetched it recently.
                 if scan_cache is not None:
                     cached = scan_cache.get_fetch(candidate)
-                    if cached is not None:
+                    # Never reuse a cached HTML page as image bytes (older
+                    # code cached the page before resolving its image URL).
+                    if cached is not None and not _looks_like_html_bytes(cached):
                         return cached, None
                 raw_bytes = _download_image_bytes(candidate)
+                if _looks_like_html_bytes(raw_bytes):
+                    raise ValueError("URL returned a web page, not an image.")
                 if scan_cache is not None:
                     scan_cache.store_fetch(candidate, raw_bytes)
                 return raw_bytes, None
@@ -3184,6 +3290,7 @@ def predict_image_deep():
                     "frequency_metrics": s3.get("metrics", {}),
                     "spai_metrics": s5.get("metrics", {}),
                     "learned_metrics": s_learn.get("metrics", {}),
+                    "image_min_side": min(img.size),
                     "metadata_source": s_meta.get("source"),
                     "metadata_markers": s_meta.get("markers", [])[:5],
                     **({"pf_strong": True} if pf_strong else {}),

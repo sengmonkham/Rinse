@@ -65,6 +65,20 @@ HEAD_C = 0.02
 # score at SUSPICIOUS to keep a photoreal mistake out of the SYNTHETIC tier.
 PHOTOREAL_C = 0.1
 
+# User-supplied AI poster / marketing-graphic exemplars (Instagram product
+# posters with rendered text). A handful of exemplars cannot outweigh ~1000
+# dataset photos in the pixel-statistics photo head, so this source is
+# up-weighted there. Held-out real-photo FPR stays below 1%.
+PHOTO_EXEMPLAR_SOURCE = "ai/poster"
+PHOTO_EXEMPLAR_WEIGHT = 300.0
+
+# User-supplied REAL exemplars (a social-video screenshot with captions and
+# clean logo graphics). Global pixel statistics make screenshots with rendered
+# text and logos look poster-like, so these real sources are up-weighted to
+# balance the poster exemplars above and keep real graphics unflagged.
+REAL_EXEMPLAR_SOURCES = {"real/screenshot", "real/logo"}
+REAL_EXEMPLAR_WEIGHT = 300.0
+
 
 def _extract_stats_one(path: str) -> list[float] | None:
     try:
@@ -113,21 +127,36 @@ def _load_cached(cache_path: Path, entries: list[dict]):
     return np.asarray([cached[e["path"]] for e in entries], dtype=np.float64)
 
 
+def _load_cache_map(cache_path: Path) -> dict:
+    if not cache_path.exists():
+        return {}
+    try:
+        data = np.load(cache_path, allow_pickle=True)
+        return {str(p): row for p, row in zip(data["paths"], data["X"])}
+    except Exception:
+        return {}
+
+
 def load_stats(entries: list[dict], jobs: int, refresh: bool) -> np.ndarray:
-    if not refresh:
-        X = _load_cached(STATS_CACHE, entries)
-        if X is not None:
-            print(f"Loaded cached pixel-statistics features ({X.shape}).")
-            return X
-    print(f"Extracting pixel-statistics features for {len(entries)} images...")
+    cached = {} if refresh else _load_cache_map(STATS_CACHE)
+    missing = [e for e in entries if e["path"] not in cached]
+    if not missing:
+        X = np.asarray([cached[e["path"]] for e in entries], dtype=np.float64)
+        print(f"Loaded cached pixel-statistics features ({X.shape}).")
+        return X
+    print(f"Extracting pixel-statistics features for {len(missing)} new image(s)...")
     t0 = time.time()
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        vecs = list(pool.map(_extract_stats_one, [e["path"] for e in entries], chunksize=16))
-    keep = [i for i, v in enumerate(vecs) if v is not None]
-    if len(keep) != len(vecs):
-        entries[:] = [entries[i] for i in keep]
-        vecs = [vecs[i] for i in keep]
-    X = np.asarray(vecs, dtype=np.float64)
+        vecs = list(pool.map(_extract_stats_one, [e["path"] for e in missing], chunksize=16))
+    failed = set()
+    for e, v in zip(missing, vecs):
+        if v is None:
+            failed.add(e["path"])
+        else:
+            cached[e["path"]] = v
+    if failed:
+        entries[:] = [e for e in entries if e["path"] not in failed]
+    X = np.asarray([cached[e["path"]] for e in entries], dtype=np.float64)
     STATS_CACHE.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(STATS_CACHE, paths=np.asarray([e["path"] for e in entries]), X=X)
     print(f"  {X.shape} in {time.time() - t0:.0f}s")
@@ -135,17 +164,17 @@ def load_stats(entries: list[dict], jobs: int, refresh: bool) -> np.ndarray:
 
 
 def load_clip(entries: list[dict], refresh: bool) -> np.ndarray:
-    if not refresh:
-        E = _load_cached(CLIP_CACHE, entries)
-        if E is not None:
-            print(f"Loaded cached CLIP embeddings ({E.shape}).")
-            return E
     from forensics.learned_image import clip_embedding
 
-    print(f"Extracting CLIP ViT-B/32 embeddings for {len(entries)} images...")
+    cached = {} if refresh else _load_cache_map(CLIP_CACHE)
+    missing = [e for e in entries if e["path"] not in cached]
+    if not missing:
+        E = np.asarray([cached[e["path"]] for e in entries], dtype=np.float64)
+        print(f"Loaded cached CLIP embeddings ({E.shape}).")
+        return E
+    print(f"Extracting CLIP ViT-B/32 embeddings for {len(missing)} new image(s)...")
     t0 = time.time()
-    rows = []
-    for i, e in enumerate(entries, 1):
+    for i, e in enumerate(missing, 1):
         try:
             with Image.open(e["path"]) as img:
                 img.load()
@@ -157,10 +186,10 @@ def load_clip(entries: list[dict], refresh: bool) -> np.ndarray:
                 "CLIP embeddings unavailable - install open-clip-torch and let it "
                 "download the ViT-B-32/openai weights, then rerun."
             )
-        rows.append(emb)
+        cached[e["path"]] = emb
         if i % 500 == 0:
-            print(f"  {i}/{len(entries)} ({time.time() - t0:.0f}s)", flush=True)
-    E = np.asarray(rows, dtype=np.float64)
+            print(f"  {i}/{len(missing)} ({time.time() - t0:.0f}s)", flush=True)
+    E = np.asarray([cached[e["path"]] for e in entries], dtype=np.float64)
     CLIP_CACHE.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(CLIP_CACHE, paths=np.asarray([e["path"] for e in entries]), X=E)
     print(f"  {E.shape} in {time.time() - t0:.0f}s")
@@ -284,7 +313,15 @@ def main() -> int:
 
     print("\nTraining final heads on all data...")
     render_model = _head_model().fit(X_clip[render_mask], y[render_mask])
-    photo_model = _head_model().fit(X_stats[photo_mask], y[photo_mask])
+    photo_weights = np.ones(int(photo_mask.sum()), dtype=np.float64)
+    photo_sources = sources[photo_mask]
+    photo_weights[photo_sources == PHOTO_EXEMPLAR_SOURCE] = PHOTO_EXEMPLAR_WEIGHT
+    for real_source in REAL_EXEMPLAR_SOURCES:
+        photo_weights[photo_sources == real_source] = REAL_EXEMPLAR_WEIGHT
+    photo_model = _head_model().fit(
+        X_stats[photo_mask], y[photo_mask],
+        logisticregression__sample_weight=photo_weights,
+    )
     photoreal_model = _head_model(PHOTOREAL_C).fit(X_clip[photoreal_mask], y[photoreal_mask])
 
     payload = {

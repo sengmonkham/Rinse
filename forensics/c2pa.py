@@ -38,12 +38,78 @@ def _detect_generator_from_claim(text: str) -> Optional[str]:
     """Detect specific generator tool from C2PA claim_generator or software tags.
 
     Returns the canonical generator name if detected, else None.
+    Short names (veo, flux, sora, ...) must match as whole words so ordinary
+    metadata text cannot trigger them.
     """
     lowered = text.lower()
     for kw in AI_GENERATOR_KEYWORDS:
-        if kw.lower() in lowered:
+        pattern = r"(?<![a-z0-9])" + re.escape(kw.lower()) + r"(?![a-z0-9])"
+        if re.search(pattern, lowered):
             return kw
     return None
+
+
+def _metadata_segments(raw_bytes: bytes) -> bytes:
+    """Return only the metadata blocks of a JPEG/PNG/WebP file.
+
+    Generator names and C2PA assertions live in container metadata (JPEG APPn
+    segments, PNG text/eXIf chunks, WebP EXIF/XMP chunks). Scanning the whole
+    file also scans compressed pixel data, where random bytes can spell a short
+    keyword like "veo" - that produced false C2PA hits on ordinary photos.
+    """
+    parts = []
+    n = len(raw_bytes)
+    if raw_bytes[:2] == b"\xff\xd8":  # JPEG
+        i = 2
+        while i + 3 <= n:
+            if raw_bytes[i] != 0xFF:
+                break
+            while i < n and raw_bytes[i] == 0xFF:
+                i += 1
+            if i >= n:
+                break
+            marker = raw_bytes[i]
+            i += 1
+            if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+                continue
+            if marker == 0xDA:  # start of scan: pixel data follows
+                break
+            if i + 2 > n:
+                break
+            seglen = int.from_bytes(raw_bytes[i:i + 2], "big")
+            if seglen < 2:
+                break
+            end = min(n, i + seglen)
+            if 0xE0 <= marker <= 0xEF or marker == 0xFE:
+                parts.append(raw_bytes[i + 2:end])
+            i = end
+    elif raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":  # PNG
+        i = 8
+        while i + 12 <= n:
+            clen = int.from_bytes(raw_bytes[i:i + 4], "big")
+            ctype = raw_bytes[i + 4:i + 8]
+            if clen > 16 * 1024 * 1024:
+                break
+            data = raw_bytes[i + 8:i + 8 + clen]
+            if ctype in (b"tEXt", b"iTXt", b"zTXt", b"eXIf", b"caBX", b"c2pa", b"jumb", b"xml "):
+                parts.append(ctype + b"\n" + data)
+            i += 12 + clen
+            if ctype == b"IEND":
+                break
+    elif raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":  # WebP
+        i = 12
+        while i + 8 <= n:
+            ctype = raw_bytes[i:i + 4]
+            clen = int.from_bytes(raw_bytes[i + 4:i + 8], "little")
+            if clen > 16 * 1024 * 1024:
+                break
+            data = raw_bytes[i + 8:i + 8 + clen]
+            if ctype in (b"EXIF", b"XMP ", b"C2PA", b"c2pa"):
+                parts.append(ctype + b"\n" + data)
+            i += 8 + clen + (clen & 1)
+    if not parts:
+        return b""
+    return b"\n".join(parts)[:512 * 1024]
 
 
 def _detect_generator_family(text: str) -> Optional[str]:
@@ -68,18 +134,15 @@ def probe_c2pa_manifest(img: Image.Image, raw_bytes: bytes = b"") -> Dict[str, A
         exif_info = getattr(img, "info", {})
         info_str = str(exif_info).lower()
         
-        # Search raw bytes for C2PA JUMBF box markers if provided
+        # Search only container metadata (APPn chunks, EXIF/XMP, JUMBF) - never
+        # the compressed pixel stream, where random bytes can look like a tool
+        # name and cause a false C2PA claim.
         raw_probe = ""
         if raw_bytes:
-            # Look for C2PA / c2pa / jumbf identifiers OR generator keywords directly
-            raw_lower = raw_bytes.lower()
-            if (b"c2pa" in raw_lower or b"jumbf" in raw_lower or 
-                b"trainedalgorithmicmedia" in raw_lower or
-                any(kw.encode() in raw_lower for kw in AI_GENERATOR_KEYWORDS)):
-                try:
-                    raw_probe = raw_bytes[:100000].decode("latin-1", errors="ignore").lower()
-                except Exception:
-                    pass
+            try:
+                raw_probe = _metadata_segments(raw_bytes).decode("latin-1", errors="ignore").lower()
+            except Exception:
+                raw_probe = ""
 
         search_corpus = f"{info_str} {raw_probe}"
 

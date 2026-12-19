@@ -42,10 +42,11 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
   // Account state written by the background worker after the browser sign-in.
   const [account, setAccount] = useState<{
     signedIn: boolean;
+    isPaying?: boolean;
     email?: string;
     plan?: string;
     usage?: { allowances?: Record<string, { included: boolean; max: number | null; used: number; remaining: number | null; unit: string }> } | null;
-  }>({ signedIn: Boolean(settings.authToken), email: '', plan: subscription?.plan || 'free' });
+  }>({ signedIn: Boolean(settings.authToken), isPaying: subscription?.isPaying || false, email: '', plan: subscription?.plan || 'free' });
 
   useEffect(() => {
     try {
@@ -145,8 +146,8 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
         });
       } else if (authToken) {
         setSyncResult({
-          type: 'success',
-          message: 'Connected (Free Tier)'
+          type: 'error',
+          message: 'Free accounts cannot use extension scanning. Upgrade required.'
         });
       } else {
         setSyncResult({
@@ -203,8 +204,12 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
       .join(' · ');
   })();
 
-  const isPaying = Boolean(subscription?.isPaying);
-  const currentPlan = subscription?.plan || 'free';
+  const accountPaying = Boolean(
+    account.signedIn &&
+      (account.isPaying || (account.plan && account.plan.toLowerCase() !== 'free'))
+  );
+  const isPaying = Boolean(subscription?.isPaying || accountPaying);
+  const currentPlan = subscription?.plan || account.plan || 'free';
   const expiresAt = subscription?.expiresAt ? new Date(subscription.expiresAt).toLocaleDateString(undefined, {
     year: 'numeric',
     month: 'short',
@@ -327,10 +332,10 @@ export default function Settings({ settings, onSave, subscription, onSyncSubscri
             ) : (
               <>
                 <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  The extension needs a RINSE account. Sign in on the RINSE website; the
-                  browser auth is checked there and the extension connects automatically.
-                  Only scans sent to the server count against your plan — local metadata
-                  checks are free.
+                  The extension needs a RINSE account on a paid plan. Sign in on the
+                  real RINSE website; the browser session is checked there and the
+                  extension connects automatically. Free accounts cannot use extension
+                  scanning.
                 </div>
                 <button
                   type="button"

@@ -10,20 +10,10 @@ export const LOCAL_API_URL = 'http://localhost:5001';
 export const WEB_APP_URL = 'https://app.getrinse.tech';
 
 /**
- * Default web app for this build. A packaged extension (Chrome adds
- * `update_url`) points at production; an unpacked development build points at
- * the local Next.js server. The URL is editable in the popup either way.
+ * Default web app for this build. Login always happens on the real RINSE site,
+ * including for an unpacked development build.
  */
 export function defaultWebAppUrl(): string {
-  try {
-    if (typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
-      const manifest = chrome.runtime.getManifest();
-      if (manifest && manifest.update_url) return WEB_APP_URL;
-      return 'http://localhost:3000';
-    }
-  } catch {
-    // Outside an extension
-  }
   return WEB_APP_URL;
 }
 

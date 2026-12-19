@@ -64,6 +64,118 @@ const getAuthState = async () => {
   return requestAuthState();
 };
 
+// Only a signed-in account on a paid plan may use scanning features.
+const isAccountPaying = (auth) => {
+  if (!auth || !auth.signedIn) return false;
+  const plan = String(auth.plan || "free").trim().toLowerCase();
+  return Boolean(auth.isPaying === true || (plan && plan !== "free"));
+};
+
+// ── Real RINSE website session bridge ──────────────────────────────────
+// The extension sends the user to the real site to sign in. On that site the
+// content script can call the website's own same-origin account and scan
+// routes with the normal sign-in cookie. No extra website page is needed.
+const isRinseAppHost = () => {
+  try {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "app.getrinse.tech") return true;
+    return (host === "localhost" || host === "127.0.0.1") && window.location.port === "3000";
+  } catch (e) {
+    return false;
+  }
+};
+
+let webAccountCache = { signedIn: false, email: "", name: "", plan: "free", isPaying: false, usage: null, checkedAt: 0 };
+let webSessionBusy = false;
+
+const fetchWebAccount = async () => {
+  try {
+    const sessionRes = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" });
+    if (!sessionRes.ok) return { signedIn: false };
+    const session = await sessionRes.json().catch(() => null);
+    const user = session && session.user;
+    if (!user) return { signedIn: false };
+    let plan = "free";
+    let isPaying = false;
+    let usage = null;
+    try {
+      const meRes = await fetch("/api/v1/me", { credentials: "include", cache: "no-store" });
+      if (meRes.ok) {
+        const me = await meRes.json().catch(() => null);
+        if (me) {
+          plan = String(me.plan || (me.user && me.user.plan) || "free").toLowerCase();
+          isPaying = Boolean(me.is_paying === true || me.isPaying === true || (plan && plan !== "free"));
+        }
+      }
+    } catch (e) { /* plan check failed; keep free */ }
+    try {
+      const usageRes = await fetch("/api/v1/usage", { credentials: "include", cache: "no-store" });
+      if (usageRes.ok) usage = await usageRes.json().catch(() => null);
+    } catch (e) { /* usage is optional */ }
+    return {
+      signedIn: true,
+      email: user.email || "",
+      name: user.name || "",
+      plan,
+      isPaying,
+      usage
+    };
+  } catch (e) {
+    return { signedIn: false };
+  }
+};
+
+const sendWebAccount = (account) => {
+  try {
+    chrome.runtime.sendMessage({
+      action: "webSessionUpdate",
+      signedIn: Boolean(account && account.signedIn),
+      email: (account && account.email) || "",
+      name: (account && account.name) || "",
+      plan: (account && account.plan) || "free",
+      isPaying: Boolean(account && account.isPaying),
+      usage: (account && account.usage) || null
+    }, () => { void chrome.runtime.lastError; });
+  } catch (e) { /* extension context gone */ }
+};
+
+const syncWebSession = async (force) => {
+  if (!isRinseAppHost() || webSessionBusy) return;
+  const now = Date.now();
+  if (!force && webAccountCache.checkedAt && now - webAccountCache.checkedAt < 2000) return;
+  webSessionBusy = true;
+  try {
+    const sessionRes = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" });
+    const session = sessionRes.ok ? await sessionRes.json().catch(() => null) : null;
+    const user = session && session.user;
+    if (!user) {
+      if (webAccountCache.signedIn) {
+        webAccountCache = { signedIn: false, email: "", name: "", plan: "free", isPaying: false, usage: null, checkedAt: now };
+        sendWebAccount(webAccountCache);
+      } else {
+        webAccountCache.checkedAt = now;
+      }
+      return;
+    }
+    // The signed-in user is already known and checked within 15s: skip the
+    // account route to avoid needless database reads.
+    if (!force && webAccountCache.signedIn && now - webAccountCache.checkedAt < 15000) return;
+    const account = await fetchWebAccount();
+    webAccountCache = { ...account, checkedAt: Date.now() };
+    sendWebAccount(webAccountCache);
+  } catch (e) {
+    webAccountCache.checkedAt = now;
+  } finally {
+    webSessionBusy = false;
+  }
+};
+
+const startWebSessionBridge = () => {
+  if (!isRinseAppHost()) return;
+  syncWebSession(true);
+  setInterval(() => syncWebSession(false), 2500);
+};
+
 // The web app's /extension/connect page posts the signed-in token here. Only
 // the page's own window may send it; the token is verified by the web app, so
 // a forged message can only produce an invalid token.
@@ -415,11 +527,12 @@ const injectStyles = () => {
       right: -420px;
       width: 380px;
       height: 100%;
-      background: transparent !important;
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border-left: 1px solid rgba(255, 255, 255, 0.1);
-      box-shadow: -10px 0 40px rgba(0, 0, 0, 0.5);
+      background: #0F172A !important;
+      opacity: 1 !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: -10px 0 40px rgba(0, 0, 0, 0.55);
       z-index: 9999999;
       transition: right 0.4s cubic-bezier(0.16, 1, 0.3, 1);
       color: #E2E8F0;
@@ -477,8 +590,8 @@ const injectStyles = () => {
     }
 
     .aegis-card {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.05);
+      background: #1E293B !important;
+      border: 1px solid rgba(148, 163, 184, 0.22) !important;
       border-radius: 12px;
       padding: 16px;
       margin-bottom: 16px;
@@ -535,7 +648,7 @@ const injectStyles = () => {
       font-size: 13px;
       line-height: 1.5;
       color: #CBD5E1;
-      background: rgba(0,0,0,0.2);
+      background: #0B1220 !important;
       padding: 10px;
       border-radius: 6px;
       border-left: 2px solid rgba(255,255,255,0.2);
@@ -1641,7 +1754,7 @@ const collectImagePageContext = (img) => {
   return ctx;
 };
 
-const inspectImageMetadata = async (imgUrl, pageContext) => {
+const inspectImageMetadata = async (imgUrl, pageContext, opts = {}) => {
   if (!imgUrl) return null;
 
   // Resolve relative URLs to absolute. The backend only accepts http(s) URLs;
@@ -1657,7 +1770,7 @@ const inspectImageMetadata = async (imgUrl, pageContext) => {
 
   return new Promise((resolve) => {
     try {
-      chrome.runtime.sendMessage({ action: "fetchImageMetadata", url: absoluteUrl, context: pageContext || {} }, (response) => {
+      chrome.runtime.sendMessage({ action: "fetchImageMetadata", url: absoluteUrl, context: pageContext || {}, directHf: Boolean(opts.directHf) }, (response) => {
         if (chrome.runtime.lastError) {
           resolve({
             score: null,
@@ -1722,7 +1835,7 @@ const AI_IMAGE_PROVIDERS = [
   { name: "Stable Diffusion", pattern: /stable[\s-]*diffusion|\bsdxl\b|\bsd3(?:\.5)?\b|\bsdturbo\b|stability\s*ai/i },
   { name: "FLUX", pattern: /flux[\s.-]?(?:1|pro|dev|schnell|kontext|redux)|\bblack\s*forest\s*labs\b/i },
   { name: "Adobe Firefly", pattern: /adobe\s*firefly/i },
-  { name: "Firefly", pattern: /\bfirefly\b/i },
+  { name: "Firefly", pattern: /\bfirefly\s*(?:ai|image|art|generator)\b/i },
   { name: "Leonardo AI", pattern: /leonardo\s*\.?\s*ai\b/i },
   { name: "Ideogram", pattern: /\bideogram\b/i },
   { name: "Recraft", pattern: /\brecraft\b/i },
@@ -1732,14 +1845,15 @@ const AI_IMAGE_PROVIDERS = [
   { name: "Grok Imagine", pattern: /grok\s*imagine|\bgrok\s*(?:image|3|4)\b/i },
   { name: "Qwen Image", pattern: /qwen[\s-]*image/i },
   { name: "Seedream", pattern: /seedream|seededit|bytedance\s*seed/i },
-  { name: "Hunyuan Image", pattern: /hunyuan[\s-]*(?:image|dit|video)?/i },
+  { name: "Hunyuan Image", pattern: /\bhunyuan\b[\s-]*(?:image|dit|video)?/i },
   { name: "Wan (Alibaba)", pattern: /wanx|\bwan\s*2(?:\.\d)?\b|alibaba\s*wan/i },
   { name: "Kolors", pattern: /\bkolors\b/i },
   { name: "CogView", pattern: /cogview|cogvideo/i },
-  { name: "Janus (DeepSeek)", pattern: /janus[\s-]*(?:pro|flow)?|deepseek\s*(?:image|janus)/i },
+  { name: "Janus (DeepSeek)", pattern: /\bjanus\b[\s-]*(?:pro|flow)\b|deepseek\s*(?:image|janus)/i },
   { name: "Lumina", pattern: /\blumina\s*(?:image|2|next)\b/i },
   { name: "Playground AI", pattern: /playground\s*\.?\s*ai/i },
   { name: "DreamStudio", pattern: /dream\s*studio/i },
+  { name: "DeepAI", pattern: /deepai\.org|\bdeep\s*ai\b/i },
   { name: "NightCafe", pattern: /night\s*cafe/i },
   { name: "Artbreeder", pattern: /artbreeder/i },
   { name: "Mage.space", pattern: /mage\.\s*space/i },
@@ -1754,20 +1868,20 @@ const AI_IMAGE_PROVIDERS = [
   { name: "Krea", pattern: /\bkrea\b/i },
   { name: "Freepik AI", pattern: /freepik\s*(?:ai|image)/i },
   { name: "Canva Magic Media", pattern: /canva\s*magic|magic\s*media/i },
-  { name: "OpenArt", pattern: /openart/i },
+  { name: "OpenArt", pattern: /\bopenart\b/i },
   { name: "getimg.ai", pattern: /getimg/i },
   { name: "StarryAI", pattern: /starry\s*ai/i },
   { name: "Wombo Dream", pattern: /wombo\s*dream|\bwombo\b/i },
   { name: "PicLumen", pattern: /piclumen/i },
-  { name: "PixAI", pattern: /pixai/i },
-  { name: "Pollinations", pattern: /pollinations/i },
-  { name: "Pixelcut", pattern: /pixelcut/i },
-  { name: "EaseMate", pattern: /easemate/i },
+  { name: "PixAI", pattern: /\bpixai\b/i },
+  { name: "Pollinations", pattern: /\bpollinations\b/i },
+  { name: "Pixelcut", pattern: /\bpixelcut\b/i },
+  { name: "EaseMate", pattern: /\beasemate\b/i },
   { name: "Imagine Art", pattern: /imagine\s*\.?\s*art\b/i },
   { name: "MiniMax / Hailuo", pattern: /hailuo|minimax\s*(?:image|video)?/i },
   { name: "Vidu", pattern: /\bvidu\s*(?:ai|com)?\b/i },
-  { name: "Photoroom", pattern: /photoroom/i },
-  { name: "Lummi", pattern: /lummi\s*\.?\s*ai?/i },
+  { name: "Photoroom", pattern: /\bphotoroom\b/i },
+  { name: "Lummi", pattern: /\blummi\b\s*\.?\s*ai?/i },
   // A file served from a generator product page (…/ai-generator/styles/x.webp)
   // is a sample made by that generator.
   { name: "AI generator site", pattern: /\/ai[-_]?(?:image[-_]?|photo[-_]?|art[-_]?)?generator/
@@ -1839,13 +1953,119 @@ const matchAiImageProvider = (text) => {
 // inspectImageMetadata. These are page-declared labels, not forensic results.
 // Compiled once: this regex ran on every image, every scan (and on long post
 // text), so rebuilding it per call was pure waste.
-const AI_LABEL_REGEX = /(\bai[- ]generated\b|generative|midjourney|midjourney\s*v[3-7]|dall[-.]e|dalle|stable[- ]diffusion|sdturbo|sdxl|stable[- ]video[- ]diffusion|svd|flux[-.]1|flux[.\-_ ]?[012]|black[- ]forest|adobe[- ]firefly|firefly|deepai|leonardo[-.]ai|leonardo.ai|civitai|created (with|by) ai|made (with|by) ai|novelai|runway|runwayml|pika|luma|sora|veo|kling|higgsfield|genjutsu|imagen|ideogram|recraft|comfyui|automatic1111|invokeai|fooocus)/i;
+const AI_LABEL_REGEX = /(\bai[- ]generated\b|\bai content\b|\bai info\b|\bai[- ]label\b|\bedited (?:with|by) ai\b|\bgenerative ai\b|\bmidjourney(?:\s*v[3-7])?\b|\bdall[-.· ]?e\b|\bdalle\b|\bstable[- ]diffusion\b|\bsdturbo\b|\bsdxl\b|\bstable[- ]video[- ]diffusion\b|\bsvd\b|\bflux[-.]1\b|\bflux[.\-_ ]?[012]\b|\bblack[- ]forest\b|\badobe[- ]firefly\b|\bfirefly\b|\bdeepai\b|\bleonardo[-.]ai\b|\bleonardo\.ai\b|\bcivitai\b|\bcreated (?:with|by) ai\b|\bmade (?:with|by) ai\b|\bnovelai\b|\brunway(?:ml)?\b|\bpika\b|\bluma\b|\bsora\b|\bveo\b|\bkling\b|\bhiggsfield\b|\bgenjutsu\b|\bimagen\b|\bideogram\b|\brecraft\b|\bcomfyui\b|\bautomatic1111\b|\binvokeai\b|\bfooocus\b)/i;
+
+// A standalone platform attribution label (for example Instagram's
+// "AI content" line under the username). Matched against a small leaf element
+// so ordinary sentences that mention "AI content" do not count.
+const AI_STANDALONE_LABEL_REGEX = /^\s*(?:ai content|ai info|ai[- ]label|ai[- ]generated|ai generated|generated by ai|created (?:with|by) ai|made (?:with|by) ai|edited (?:with|by) ai)\s*$/i;
+
+// Find a standalone AI label element inside the media's own post/tile: walk
+// up from the media and stop before an ancestor that holds many players (a
+// profile grid or feed), so another post's label never flags this media.
+// Containers that hold reader comments, replies, or suggested/related posts.
+// Text in these is written by other people (or another post) and must never
+// count as an AI attribution for the media it sits beside.
+const COMMENT_SCOPE_SELECTOR =
+  'ul, ol, [class*="comment" i], [class*="reply" i], [class*="replies" i], [class*="suggest" i], [data-testid*="comment" i], [aria-label*="comment" i]';
+
+// Collect visible text that belongs to the post itself (caption/body), while
+// skipping comments, replies, related posts, and hidden elements. On sites like
+// Instagram a post is opened in a dialog that also contains the comments and
+// the rest of the feed; reading the whole dialog flags clean media whenever a
+// comment mentions AI.
+const postOwnText = (box) => {
+  if (!box) return "";
+  const parts = [];
+  try {
+    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const el = node.parentElement;
+        if (!el) return NodeFilter.FILTER_REJECT;
+        const tag = el.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE") {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (el.closest(".aegis-drawer, .aegis-floating-tooltip, .aegis-hud, .aegis-badge, .aegis-ai-overlay")) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (el.closest(COMMENT_SCOPE_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    let node;
+    while ((node = walker.nextNode())) {
+      const text = (node.nodeValue || "").trim();
+      if (text) parts.push(text);
+      if (parts.join(" ").length > 3000) break;
+    }
+  } catch (e) { /* detached or sandboxed DOM */ }
+  return parts.join(" ");
+};
+
+const findAiLabelElementNear = (media) => {
+  if (!media) return null;
+  let node = media.parentElement;
+  for (let depth = 0; node && depth < 12 && node !== document.body && node !== document.documentElement; depth += 1, node = node.parentElement) {
+    try {
+      // Stop at a grid/feed container that holds several posts, so another
+      // post's label never flags this media.
+      if (node.querySelectorAll("video").length > 1) break;
+      const candidates = node.querySelectorAll("span, div, p, a, small, strong");
+      for (const el of candidates) {
+        if (el.children && el.children.length > 2) continue;
+        if (el.closest(".aegis-drawer, .aegis-floating-tooltip, .aegis-hud, .aegis-badge, .aegis-ai-overlay")) continue;
+        if (el.closest(COMMENT_SCOPE_SELECTOR)) continue;
+        const text = stripOwnUi(el.textContent || "").replace(/\s+/g, " ").trim();
+        if (!text || text.length > 40) continue;
+        if (!AI_STANDALONE_LABEL_REGEX.test(text)) continue;
+        try {
+          const style = getComputedStyle(el);
+          if (style.display === "none" || style.visibility === "hidden") continue;
+        } catch (e) { /* ignore */ }
+        return { el, text };
+      }
+    } catch (e) { /* detached */ }
+  }
+  return null;
+};
+
+// Extra short labels that only count on the image's own label (alt text, title,
+// link label), not on surrounding article text. Search result tiles often say
+// "AI anime girl" or "anime AI art" instead of "AI-generated".
+const AI_OWN_LABEL_REGEX = new RegExp(
+  AI_LABEL_REGEX.source +
+  "|\\bai[- ]+(?:art|artwork|anime|illustration|portrait|girl|boy|character|scene|generator)\\b" +
+  "|\\b(?:anime|art|artwork|illustration)\\s+ai\\b",
+  "i"
+);
 
 // RINSE's own badge and overlay wording lives inside the post it labels. Read
 // back as page text it looks like a declared AI label ("AI Generated Image",
 // "AI IMAGE 91%") and would push every rescan of that post to a higher score.
 const OWN_UI_TEXT = /\bai (?:image|video)\s*\d{1,3}%\b|\bsuspected ai (?:image|video)\b|\bai[- ]generated (?:image|video)\b/gi;
 const stripOwnUi = (text) => (typeof text === "string" ? text.replace(OWN_UI_TEXT, " ") : "");
+
+// Social feeds put a post's text around its media. That text is evidence for
+// the post, but NOT for every image inside a long article: a GitHub README or
+// a blog post that mentions an AI tool is not claiming its pictures are AI.
+// A bare <article> therefore only counts on sites whose articles are posts;
+// elsewhere only feed-specific markup counts.
+const SOCIAL_HOSTS = /(?:^|\.)(?:x\.com|twitter\.com|reddit\.com|linkedin\.com|facebook\.com|instagram\.com|threads\.net|bsky\.app|mastodon\.social|tumblr\.com|pinterest\.com)$/i;
+const POST_SELECTOR = '[data-testid="tweet"], [data-testid="post-container"], [class*="post"], [class*="tweet"], [id*="post"], [id*="tweet"], [class*="feed-shared-update"], [data-view-name*="feed-item"], [class*="update-v2"]';
+const isSocialHost = () => {
+  try { return SOCIAL_HOSTS.test(window.location.hostname); } catch (e) { return false; }
+};
+const findPostContainer = (el) => {
+  if (!el) return null;
+  const specific = el.closest(POST_SELECTOR);
+  if (specific) return specific;
+  // Social sites (Instagram, Threads, X, TikTok, ...) open a post in a modal
+  // dialog; the caption with the AI label sits in that dialog, not in an
+  // <article> wrapper around the image.
+  if (isSocialHost()) return el.closest('article, [role="dialog"][aria-modal="true"], [role="dialog"]');
+  return null;
+};
 
 const inspectImageDOMContext = (img) => {
   if (!img) return null;
@@ -1867,15 +2087,16 @@ const inspectImageDOMContext = (img) => {
 
   const alt = (img.alt || '').trim();
   const title = (img.title || '').trim();
-  const src = img.src || '';
+  const src = img.src || (img.dataset && img.dataset.rinseBgUrl) || resolveImageUrl(img) || '';
   const aiKeywordRegex = AI_LABEL_REGEX;
+  const ownLabelRegex = AI_OWN_LABEL_REGEX;
 
   // Accessible labels on the surrounding link (Google Images tiles, social
   // cards) and explicit page markup markers.
   try {
     const anchor = img.closest('a');
     const ariaLabel = anchor ? (anchor.getAttribute('aria-label') || '') : '';
-    if (ariaLabel.trim() && aiKeywordRegex.test(ariaLabel)) {
+    if (ariaLabel.trim() && ownLabelRegex.test(ariaLabel)) {
       score = Math.max(score, 90);
       reasons.push(`AI attribution in the link label: "${ariaLabel.trim().slice(0, 120)}"`);
     }
@@ -1894,12 +2115,12 @@ const inspectImageDOMContext = (img) => {
   // AI attribution declared by the page itself (alt text, title attribute).
   // The backend never sees these page-local labels, so they are surfaced here
   // as context — they are the page's own claims, not a scan result.
-  if (alt && aiKeywordRegex.test(alt)) {
+  if (alt && ownLabelRegex.test(alt)) {
     score = Math.max(score, 98);
     reasons.push(`AI attribution in alt text (page-declared, not a scan): "${alt}"`);
   }
   noteProvider(alt, "the alt text");
-  if (title && aiKeywordRegex.test(title)) {
+  if (title && ownLabelRegex.test(title)) {
     score = Math.max(score, 98);
     reasons.push(`AI attribution in title attribute (page-declared, not a scan): "${title}"`);
   }
@@ -1952,13 +2173,13 @@ const inspectImageDOMContext = (img) => {
   const lowerSrc = (src + " " + realSrc).toLowerCase();
 
   // Social media post context checker (e.g. Twitter/X articles, Reddit posts, LinkedIn updates)
-  const postContainer = img.closest('article, [class*="post"], [class*="tweet"], [id*="post"], [id*="tweet"], [data-testid="post-container"], [class*="feed-shared-update"], [data-view-name*="feed-item"], [class*="update-v2"]');
+  const postContainer = findPostContainer(img);
   if (postContainer) {
-    const postText = stripOwnUi(postContainer.innerText || postContainer.textContent || '').toLowerCase();
+    const postText = stripOwnUi(postOwnText(postContainer)).toLowerCase();
 
     // Check for hashtags or explicit AI mentions in the post text
     const postKeywords = [
-      "ai generated", "ai-generated", "midjourney", "dall-e", "dalle", 
+      "ai content", "ai info", "ai-generated", "ai generated", "midjourney", "dall-e", "dalle", 
       "stable diffusion", "stable-diffusion", "generative ai", "flux.1", 
       "flux 1", "flux ai", "made with ai", "created with ai", "generated by ai", 
       "ai art", "ai-art", "aiart", "#ai", "#midjourney", "#dalle", 
@@ -1968,7 +2189,7 @@ const inspectImageDOMContext = (img) => {
     ];
     
     for (const kw of postKeywords) {
-      if (postText.includes(kw)) {
+      if (kw.startsWith("#") ? (postText.includes(kw) || postText.includes(kw + " ")) : new RegExp(`(?:^|\\b)${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|\\b)`).test(postText)) {
         score = Math.max(score, 95);
         reasons.push(`AI keyword/hashtag in containing post: "${kw}"`);
         break;
@@ -1980,7 +2201,7 @@ const inspectImageDOMContext = (img) => {
 
   // Expanded CDN & host domains
   const aiKeywords = [
-    "midjourney", "stability", "dalle", "generated.photos", "firefly", "copilot", 
+    "midjourney", "stability", "dalle", "deepai", "generated.photos", "firefly", "copilot", 
     "leonardo", "synth", "generative", "replicate.delivery", "civitai", "flux-ai", 
     "leonardo-cdn", "lexica.art", "playgroundai", "bing.com/images/create"
   ];
@@ -2028,10 +2249,12 @@ const inspectImageDOMContext = (img) => {
 // Post/tweet containers on social sites (X, Instagram, Reddit, LinkedIn).
 // Used to read the page-declared label of a VIDEO without a network call.
 const POST_CONTAINER_SELECTOR =
-  'article, [data-testid="tweet"], figure, [class*="post"], [class*="tweet"], [id*="post"], [data-testid="post-container"], [class*="feed-shared-update"], [data-view-name*="feed-item"], [class*="update-v2"]';
+  '[data-testid="tweet"], figure, [class*="post"], [class*="tweet"], [id*="post"], [data-testid="post-container"], [class*="feed-shared-update"], [data-view-name*="feed-item"], [class*="update-v2"]';
 
-// Local triage for a <video>: player label, page markup, post text and page
-// title. No frames are read and nothing is sent, so this answers at once.
+// Local triage for a <video>: player label, page markup and a standalone
+// platform attribution label (for example Instagram's "AI content" line).
+// Captions, post text, and comments never count toward flagging a video.
+// No frames are read and nothing is sent, so this answers at once.
 const inspectVideoDOMContext = (vid) => {
   if (!vid) return null;
   const reasons = [];
@@ -2059,25 +2282,23 @@ const inspectVideoDOMContext = (vid) => {
   }
 
   try {
-    const box = vid.closest(POST_CONTAINER_SELECTOR);
-    if (box) {
-      const postText = stripOwnUi(box.textContent || "").slice(0, 3000);
-      if (hit(postText)) {
-        const match = postText.match(AI_LABEL_REGEX);
+    // Platforms such as Instagram put the attribution line ("AI content")
+    // beside the username, outside the player wrapper. Find that standalone
+    // label in the media's own post/tile.
+    if (score < 95) {
+      const labelEl = findAiLabelElementNear(vid);
+      if (labelEl) {
         score = Math.max(score, 95);
-        reasons.push(`AI label in the containing post: "${(match && match[0]) || ''}"`);
-      }
-      const provider = matchAiImageProvider(postText) || matchAiImageProvider(ownLabel);
-      if (provider) {
-        score = Math.max(score, 99);
-        reasons.push(`AI image generator named near the video: "${provider}"`);
+        reasons.push(`AI attribution label next to the video: "${labelEl.text}"`);
       }
     }
     const anchor = vid.closest('a');
-    const aria = anchor ? anchor.getAttribute("aria-label") || "" : "";
-    if (hit(aria)) {
+    const aria = anchor ? (anchor.getAttribute("aria-label") || "").trim() : "";
+    // Only an exact standalone platform label on the link counts. Link labels
+    // can repeat the caption, and the caption must not flag the video.
+    if (aria && AI_STANDALONE_LABEL_REGEX.test(aria)) {
       score = Math.max(score, 92);
-      reasons.push(`AI attribution in the link label: "${aria.trim().slice(0, 120)}"`);
+      reasons.push(`AI attribution in the link label: "${aria.slice(0, 120)}"`);
     }
   } catch (e) { /* sandboxed or malformed DOM */ }
 
@@ -2095,6 +2316,39 @@ const sendRuntimeMessage = (message) => new Promise((resolve) => {
     resolve(null);
   }
 });
+
+// ── Local text detector ────────────────────────────────────────────────
+// Page text and selected text are scored inside the extension with the local
+// writing-pattern rules. No website request and no detector server is used.
+// The backend StoryScope endpoint is not called from this path.
+const STORYSCOPE_MIN_CHARS = 80;
+const LOCAL_TEXT_MIN_CHARS = 10;
+const analyzeTextWithStoryScope = async (text) => {
+  const trimmed = (text || "").trim();
+  if (trimmed.length < LOCAL_TEXT_MIN_CHARS) {
+    return {
+      status: "error",
+      score: null,
+      reasons: [`Local text scan needs at least ${LOCAL_TEXT_MIN_CHARS} characters of text (got ${trimmed.length}).`]
+    };
+  }
+  const local = analyzeTextHeuristics(trimmed.slice(0, 100000));
+  const score = local && typeof local.score === "number" ? local.score : 8;
+  const reasons = local && Array.isArray(local.reasons) && local.reasons.length
+    ? local.reasons
+    : ["Local text scan found no strong AI writing patterns."];
+  return {
+    status: "success",
+    score,
+    label: score >= 60 ? "AI-like writing" : score >= 30 ? "Some AI patterns" : "Human-like writing",
+    reasons,
+    storyscope: {
+      engine: "rinse-local",
+      mode: "local heuristics",
+      feature_source: "extension local rules"
+    }
+  };
+};
 
 // Trigger local scan on context menu or hotkey
 const triggerLocalScan = async (element, selectedText) => {
@@ -2122,6 +2376,15 @@ const triggerLocalScan = async (element, selectedText) => {
       reasons: ["Sign in to RINSE to scan this page. Open the RINSE popup and connect your account."],
       title: "SCAN BLOCKED — NOT SIGNED IN",
       details: "The extension needs a RINSE account."
+    }, mouseX, mouseY);
+    return;
+  }
+  if (!isAccountPaying(auth)) {
+    showDiagnosticFloatingTooltip({
+      score: null,
+      reasons: ["RINSE scanning needs a paid plan. Upgrade your account on the RINSE website."],
+      title: "SCAN BLOCKED — PAID PLAN REQUIRED",
+      details: "Free accounts cannot use extension scanning."
     }, mouseX, mouseY);
     return;
   }
@@ -2167,8 +2430,8 @@ const triggerLocalScan = async (element, selectedText) => {
   // labels (page-declared AI attributions) may supplement the server verdict,
   // but never replace it. Offline images are reported as "not connected".
   if (element.tagName === "IMG") {
-    showFloatingScannerTooltip("Analyzing image via backend...", mouseX, mouseY);
-    let imgResult = await inspectImageMetadata(element.src, collectImagePageContext(element));
+    showFloatingScannerTooltip("Analyzing image on the HF server...", mouseX, mouseY);
+    let imgResult = await inspectImageMetadata(element.src, collectImagePageContext(element), { directHf: true });
     if (imgResult && imgResult.score === null) {
       // Backend unreachable or request failed — say so, no fabricated score.
       showDiagnosticFloatingTooltip({
@@ -2229,6 +2492,7 @@ const triggerLocalScan = async (element, selectedText) => {
     if (capture && capture.frames && capture.frames.length >= 6) {
       response = await sendRuntimeMessage({
         action: "analyzeVideoFrames",
+        directHf: true,
         frames: capture.frames,
         url: src,
         frameIntervalSeconds: capture.meanIntervalSeconds,
@@ -2238,6 +2502,7 @@ const triggerLocalScan = async (element, selectedText) => {
     } else if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
       response = await sendRuntimeMessage({
         action: "analyzeVideoUrl",
+        directHf: true,
         url: src,
         context: {
           source_caption: (element.getAttribute("aria-label") || element.getAttribute("title") || "").slice(0, 1000),
@@ -2267,29 +2532,27 @@ const triggerLocalScan = async (element, selectedText) => {
     return;
   }
 
-  // 3. Text checks
+  // 3. Text checks — local writing-pattern rules
   const text = selectedText || element.innerText || element.textContent || "";
   if (text.trim().length > 10) {
-    showFloatingScannerTooltip("Evaluating syntactic distribution...", mouseX, mouseY);
+    showFloatingScannerTooltip("Analyzing text locally...", mouseX, mouseY);
 
-    setTimeout(() => {
-      const results = analyzeTextHeuristics(text);
-      if (results) {
-        showDiagnosticFloatingTooltip({
-          score: results.score,
-          reasons: results.reasons,
-          title: "TEXT INTEGRITY SCAN",
-          details: `Length: ${text.trim().length} chars | Paragraph Node`
-        }, mouseX, mouseY);
-      } else {
-        showDiagnosticFloatingTooltip({
-          score: 8,
-          reasons: ["Syntax distributions, corporate emoji metrics, and formatting arrays look authentic (natural human authorship)."],
-          title: "TEXT INTEGRITY SCAN",
-          details: `Cadence variance looks high. Safe.`
-        }, mouseX, mouseY);
-      }
-    }, 400);
+    const result = await analyzeTextWithStoryScope(text);
+    if (result.status === "success") {
+      showDiagnosticFloatingTooltip({
+        score: result.score,
+        reasons: result.reasons.slice(0, 5),
+        title: "TEXT INTEGRITY SCAN — LOCAL",
+        details: `Length: ${text.trim().length} chars | local heuristics engine`
+      }, mouseX, mouseY);
+    } else {
+      showDiagnosticFloatingTooltip({
+        score: null,
+        reasons: result.reasons,
+        title: "TEXT INTEGRITY SCAN — NOT SCANNED",
+        details: `Length: ${text.trim().length} chars`
+      }, mouseX, mouseY);
+    }
   } else {
     showFloatingScannerTooltip("Content too short to audit.", mouseX, mouseY);
     setTimeout(() => removeFloatingTooltip(), 1500);
@@ -2684,8 +2947,50 @@ const largestSrcsetUrl = (srcset) => {
   return best;
 };
 
-// Resolve the best URL for an <img>: srcset, lazy-load attributes, then src.
+// Read a CSS background-image URL. Social feeds (stories, cards, some ad and
+// video tiles) paint the picture on a <div role="img"> or an inline style
+// instead of an <img>, so an image-only scan never sees them.
+const cssBackgroundImageUrl = (el) => {
+  if (!el || el.tagName === "IMG") return "";
+  try {
+    const bg = window.getComputedStyle(el).backgroundImage;
+    if (!bg || bg === "none") return "";
+    const match = /url\(\s*(['"]?)(.*?)\1\s*\)/i.exec(bg);
+    if (!match || !match[2]) return "";
+    const value = match[2].trim();
+    if (!value || value.startsWith("blob:")) return "";
+    return value;
+  } catch (e) {
+    return "";
+  }
+};
+
+const normalizeImageCandidate = (raw) => {
+  if (!raw) return "";
+  const value = String(raw).trim();
+  if (!value) return "";
+  if (value.startsWith("data:image/")) return value;
+  if (value.startsWith("blob:")) return "";
+  if (value.startsWith("http://") || value.startsWith("https://")) return value;
+  if (value.startsWith("//")) return `${window.location.protocol}${value}`;
+  try {
+    return new URL(value, window.location.href).href;
+  } catch (e) {
+    return "";
+  }
+};
+
+// True for a CSS background-image target collected on a social page.
+const isBackgroundImageTarget = (el) =>
+  Boolean(el && el.tagName !== "IMG" && el.dataset && el.dataset.rinseBgUrl);
+
+// Resolve the best URL for an image target: srcset, lazy-load attributes, then
+// src. CSS background-image targets carry their URL in data-rinse-bg-url.
 const resolveImageUrl = (img) => {
+  if (!img) return "";
+  if (img.tagName !== "IMG") {
+    return normalizeImageCandidate(img.dataset && img.dataset.rinseBgUrl);
+  }
   const candidates = [];
   const big = largestSrcsetUrl(img.getAttribute("srcset") || img.getAttribute("data-srcset"));
   if (big) candidates.push(big);
@@ -2698,27 +3003,45 @@ const resolveImageUrl = (img) => {
     img.getAttribute("src")
   );
   for (const raw of candidates) {
-    if (!raw) continue;
-    const value = raw.trim();
-    if (!value) continue;
-    if (value.startsWith("data:image/")) return value;
-    if (value.startsWith("blob:")) continue;
-    if (value.startsWith("http://") || value.startsWith("https://")) return value;
-    if (value.startsWith("//")) return `${window.location.protocol}${value}`;
-    try {
-      return new URL(value, window.location.href).href;
-    } catch (e) { /* try the next candidate */ }
+    const value = normalizeImageCandidate(raw);
+    if (value) return value;
   }
   return "";
 };
 
+const imageDimensions = (img) => {
+  if (!img) return { width: 0, height: 0 };
+  let rect = { width: 0, height: 0 };
+  try { rect = img.getBoundingClientRect(); } catch (e) { /* not laid out */ }
+  return {
+    width: img.naturalWidth || img.width || Math.round(rect.width) || 0,
+    height: img.naturalHeight || img.height || Math.round(rect.height) || 0
+  };
+};
+
 const isScannableImage = (img) => {
-  if (!img || img.tagName !== "IMG") return false;
+  if (!img || (img.tagName !== "IMG" && !isBackgroundImageTarget(img))) return false;
   if (img.dataset.rinseImgScanned === "1") return false;
   if (img.closest(".aegis-drawer, .aegis-floating-tooltip, .aegis-hud")) return false;
-  const w = img.naturalWidth || img.width || 0;
-  const h = img.naturalHeight || img.height || 0;
-  if (w < 50 || h < 50) return false;
+  if (img.tagName === "IMG") {
+    // Do not scan an image before its pixels have loaded. A lazy/profile-grid
+    // image scanned while still loading would be judged on a blank canvas and
+    // marked done forever; wait for the load event to trigger the scan.
+    if (!img.complete) return false;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    if (w < 50 || h < 50) return false;
+    return Boolean(resolveImageUrl(img));
+  }
+  // CSS background-image targets have no natural size: use their layout box.
+  let rw = 0;
+  let rh = 0;
+  try {
+    const rect = img.getBoundingClientRect();
+    rw = rect.width || 0;
+    rh = rect.height || 0;
+  } catch (e) { /* not laid out */ }
+  if (rw < 50 || rh < 50) return false;
   return Boolean(resolveImageUrl(img));
 };
 
@@ -2745,13 +3068,40 @@ const watchShadowRoot = (root) => {
   } catch (e) { /* closed or unsupported root */ }
 };
 
-// Every <img> on the page, including the ones inside open shadow roots.
+// CSS-painted pictures on social feeds: <div role="img">, inline style
+// background-image, etc. Skip wrappers that already contain an <img> so the
+// same picture is not scanned twice.
+const collectBackgroundImages = (scope) => {
+  const out = [];
+  let candidates = [];
+  try {
+    candidates = scope.querySelectorAll('[role="img"], [style*="background-image"], [style*="background:"]');
+  } catch (e) {
+    return out;
+  }
+  for (const el of candidates) {
+    if (!el || el.tagName === "IMG") continue;
+    if (el.closest(".aegis-drawer, .aegis-floating-tooltip, .aegis-hud, .aegis-ai-overlay")) continue;
+    const bg = cssBackgroundImageUrl(el);
+    if (!bg) {
+      if (el.dataset && el.dataset.rinseBgUrl) delete el.dataset.rinseBgUrl;
+      continue;
+    }
+    if (el.dataset) el.dataset.rinseBgUrl = bg;
+    if (isScannableImage(el)) out.push(el);
+  }
+  return out;
+};
+
+// Every image target on the page (real <img> and CSS background images),
+// including the ones inside open shadow roots.
 const collectAllImages = (root, out) => {
   const list = out || [];
   const scope = root || document;
   try {
     const imgs = scope.querySelectorAll("img");
     for (const img of imgs) list.push(img);
+    for (const bgEl of collectBackgroundImages(scope)) list.push(bgEl);
     const all = scope.querySelectorAll("*");
     for (const el of all) {
       const shadow = el.shadowRoot;
@@ -2771,7 +3121,7 @@ const collectScannableImages = () => collectAllImages().filter(isScannableImage)
 // Mark the media tile so "Hide AI content" hides the whole card, not just the
 // <img> (which would leave an empty box behind).
 const markImageContainer = (img, score, isFlagged) => {
-  img.classList.add(score >= 60 ? "aegis-image-highlight-ai" : "aegis-image-highlight-suspected");
+  img.classList.add(score >= IMAGE_AI_THRESHOLD ? "aegis-image-highlight-ai" : "aegis-image-highlight-suspected");
   if (!isFlagged) return;
   let box = img.closest("figure, picture, a");
   if (!box) {
@@ -2824,7 +3174,7 @@ const overlaidImages = new Set();
 // tiles and tweets often hold padding, a caption or a second image.
 const refreshImageOverlay = (img) => {
   const refs = imageDomRefs.get(img);
-  if (!refs || !refs.overlay) return;
+  if (!refs || (!refs.overlay && !refs.badge)) return;
   if (!img.isConnected || !img.parentElement) {
     overlaidImages.delete(img);
     return;
@@ -2832,22 +3182,62 @@ const refreshImageOverlay = (img) => {
   const box = img.parentElement.getBoundingClientRect();
   const rect = img.getBoundingClientRect();
   if (!rect.width || !rect.height) {
-    refs.overlay.style.display = "none";
+    if (refs.overlay) refs.overlay.style.display = "none";
+    if (refs.badge) refs.badge.style.display = "none";
     return;
   }
-  refs.overlay.style.display = "flex";
-  refs.overlay.style.top = `${rect.top - box.top}px`;
-  refs.overlay.style.left = `${rect.left - box.left}px`;
-  refs.overlay.style.width = `${rect.width}px`;
-  refs.overlay.style.height = `${rect.height}px`;
-  refs.overlay.style.setProperty("--rinse-overlay-font", `${Math.round(Math.min(30, Math.max(11, rect.height * 0.2)))}px`);
+  if (refs.overlay) {
+    refs.overlay.style.display = "flex";
+    refs.overlay.style.top = `${rect.top - box.top}px`;
+    refs.overlay.style.left = `${rect.left - box.left}px`;
+    refs.overlay.style.width = `${rect.width}px`;
+    refs.overlay.style.height = `${rect.height}px`;
+    refs.overlay.style.setProperty("--rinse-overlay-font", `${Math.round(Math.min(30, Math.max(11, rect.height * 0.2)))}px`);
+  }
+  if (refs.badge) {
+    refs.badge.style.display = "inline-flex";
+    refs.badge.style.top = `${rect.top - box.top + 8}px`;
+    refs.badge.style.left = `${rect.left - box.left + 8}px`;
+  }
 };
 
+// An image gets an AI label from the SUSPICIOUS tier (69+): amber "AI?" for
+// 69-79, red "AI" for 80+ (or a named generator / watermark marker).
+// Clean images get no label.
+const IMAGE_FLAG_THRESHOLD = 69;
+const IMAGE_AI_THRESHOLD = 80;
+const imageFlagThreshold = () => IMAGE_FLAG_THRESHOLD;
+
 const renderImageVerdict = (img, item, showBadges, restamp) => {
-  const score = item.score;
+  const score = typeof item.score === "number" ? item.score : 0;
+  const isFlagged = score >= imageFlagThreshold() || Boolean(item.providerBlocked);
+  const isAi = score >= IMAGE_AI_THRESHOLD || Boolean(item.providerBlocked);
   imageVerdicts.set(img, item);
   if (item.src) img.dataset.rinseScanUrl = item.src;
-  markImageContainer(img, score, score > 0);
+
+  if (!isFlagged) {
+    // Clean or uncertain verdict: remove any earlier AI mark on this node.
+    img.classList.remove("aegis-provider-blocked", "aegis-image-highlight-ai", "aegis-image-highlight-suspected");
+    delete img.dataset.rinseProvider;
+    let refs = imageDomRefs.get(img);
+    if (refs && refs.overlay) {
+      try { refs.overlay.remove(); } catch (e) { /* detached */ }
+      refs.overlay = null;
+    }
+    const box = img.closest("figure, picture, a");
+    if (box && box !== img) {
+      box.classList.remove("aegis-provider-blocked", "aegis-ai-media-box", "aegis-image-highlight-ai", "aegis-image-highlight-suspected");
+    }
+    if (refs && refs.badge) {
+      try { refs.badge.remove(); } catch (e) { /* detached */ }
+      refs.badge = null;
+    }
+    if (!refs || (!refs.overlay && !refs.badge)) imageDomRefs.delete(img);
+    overlaidImages.delete(img);
+    return;
+  }
+
+  markImageContainer(img, score, true);
   // A named generator blocks the image on sight, independently of the
   // "Hide AI Content" switch. The tile wrapper is blocked too, so social
   // feeds do not leave an empty media card behind.
@@ -2863,28 +3253,33 @@ const renderImageVerdict = (img, item, showBadges, restamp) => {
   }
   // A restamp only restores what the page dropped - it must not write the
   // scan memory again on every live tick.
-  if (!restamp && score > 0) rememberAi("images", imageFingerprint(img), item);
-  if (!showBadges || !(score > 0)) return;
+  if (!restamp) rememberAi("images", imageFingerprint(img), item);
+  if (!showBadges) return;
   const parent = img.parentElement;
   if (!parent || parent.classList.contains("aegis-media-container")) return;
 
   let refs = imageDomRefs.get(img);
+  if (refs && refs.badge) {
+    try { refs.badge.remove(); } catch (e) { /* detached */ }
+    refs.badge = null;
+  }
   // A rescan removes the overlay node, so a remembered one can be detached.
-  if (refs && !refs.overlay.isConnected) refs = null;
-  if (!refs) {
+  if (refs && (!refs.overlay || !refs.overlay.isConnected)) {
+    if (refs.overlay) refs.overlay = null;
+  }
+  if (!refs || !refs.overlay) {
     const overlay = document.createElement("div");
     overlay.setAttribute("data-rinse-ui", "overlay");
     if (getComputedStyle(parent).position === "static") {
       parent.style.position = "relative";
     }
     parent.appendChild(overlay);
-    refs = { overlay };
-    imageDomRefs.set(img, refs);
+    if (!refs) { refs = {}; imageDomRefs.set(img, refs); }
+    refs.overlay = overlay;
     overlaidImages.add(img);
   }
-  const isAI = score >= 60;
-  refs.overlay.className = `aegis-ai-overlay ${isAI ? "aegis-ai-overlay-ai" : "aegis-ai-overlay-suspected"}`;
-  refs.overlay.title = `${isAI ? "AI generated" : "Suspected AI"} image - ${score}% confidence (RINSE). Every flagged image gets this square.`;
+  refs.overlay.className = `aegis-ai-overlay ${isAi ? "aegis-ai-overlay-ai" : "aegis-ai-overlay-suspected"}`;
+  refs.overlay.title = `${isAi ? "AI generated" : "Suspected AI"} image - ${score}% confidence (RINSE).`;
   refreshImageOverlay(img);
 };
 
@@ -2989,11 +3384,14 @@ const scheduleImageRetry = (img) => {
 };
 
 const scanImageElement = async (img, showBadges) => {
+  if (!extensionEnabled || !isAccountPaying(authState)) return null;
   if (!isScannableImage(img)) return null;
   img.dataset.rinseImgScanned = "1";
   const imageUrl = resolveImageUrl(img);
   img.dataset.rinseScanUrl = imageUrl || "";
 
+  // Automatic page scans stay entirely local: DOM/page labels plus the
+  // on-device marker and pixel model. No website, HF, or localhost request.
   const local = inspectImageDOMContext(img);
   let item = null;
   if (local && local.score >= 90) {
@@ -3002,28 +3400,24 @@ const scanImageElement = async (img, showBadges) => {
       score: local.score,
       reasons: local.reasons,
       src: imageUrl,
-      width: img.naturalWidth || img.width,
-      height: img.naturalHeight || img.height,
+      ...imageDimensions(img),
       page_label: true,
       provider: local.provider,
       providerBlocked: Boolean(local.providerBlocked)
     };
     item = commitImageItem(img, item);
     renderImageVerdict(img, item, showBadges);
+    return item;
   }
 
-  // On-device pass, before any network call. A watermark marker in the file is
-  // proof, so it blocks the image and skips the metered backend scan. A pixel
-  // score only paints a provisional badge.
-  const onDevice = item ? null : await scoreImageOnDevice(img, imageUrl);
+  const onDevice = item || img.tagName !== "IMG" ? null : await scoreImageOnDevice(img, imageUrl);
   if (onDevice && onDevice.marker && onDevice.marker.hit) {
     item = {
       id: "img-" + Math.random().toString(36).substr(2, 9),
       score: 99,
       reasons: [onDevice.marker.reason],
       src: imageUrl,
-      width: img.naturalWidth || img.width,
-      height: img.naturalHeight || img.height,
+      ...imageDimensions(img),
       provider: onDevice.marker.provider,
       providerBlocked: true,
       onDevice: true
@@ -3032,79 +3426,16 @@ const scanImageElement = async (img, showBadges) => {
     renderImageVerdict(img, item, showBadges);
     return item;
   }
-  if (onDevice && onDevice.score >= LOCAL_IMAGE_MIN_SCORE) {
-    item = {
-      id: "img-" + Math.random().toString(36).substr(2, 9),
-      score: onDevice.score,
-      reasons: [onDeviceReason(onDevice)],
-      src: imageUrl,
-      width: img.naturalWidth || img.width,
-      height: img.naturalHeight || img.height,
-      onDevice: true
-    };
-    item = commitImageItem(img, item);
-    renderImageVerdict(img, item, showBadges);
-  }
 
-  const imgResult = await inspectImageMetadata(imageUrl, collectImagePageContext(img));
-  if (!imgResult || imgResult.score === null) {
-    const why = imgResult ? (imgResult.reasons || []).join(" ") : "";
-    if (why && /unauthori[sz]ed|forbidden|bearer|api key|401|403/i.test(why)) {
-      showBackendErrorNotice((imgResult.reasons || [])[0] || "The backend rejected the request.");
-    }
-    // Sign-in and allowance refusals stay; a network miss is retried.
-    const permanent = /unauthori[sz]ed|forbidden|bearer|api key|401|403|quota|allowance|sign in/i.test(why);
-    if (!permanent) scheduleImageRetry(img);
-    if (!item) {
-      // One "not scanned yet" entry per image URL, not one per retry.
-      if (img.dataset.rinseUnscannedUrl !== imageUrl) {
-        img.dataset.rinseUnscannedUrl = imageUrl || "";
-        commitImageItem(img, {
-          id: "img-" + Math.random().toString(36).substr(2, 9),
-          score: null,
-          unscanned: true,
-          reasons: imgResult ? imgResult.reasons : ["The backend could not analyze this image."],
-          src: imageUrl,
-          width: img.naturalWidth || img.width,
-          height: img.naturalHeight || img.height
-        });
-      }
-    } else if (onDevice) {
-      item.reasons = [...item.reasons, "The detector backend was not reached - this is an on-device estimate only."];
-      renderImageVerdict(img, item, showBadges);
-    }
-    return item;
+  let score = 8;
+  let reasons = ["Local image scan: no AI markers or strong signals found."];
+  if (local) {
+    score = Math.max(score, local.score);
+    reasons = [...local.reasons];
   }
-  imageScanTries.delete(img);
-  imageScanRetryAt.delete(img);
-  delete img.dataset.rinseUnscannedUrl;
-
-  let score = imgResult.score;
-  let reasons = imgResult.reasons || [];
-  const dom = inspectImageDOMContext(img);
-  if (dom) {
-    score = Math.max(score, dom.score);
-    reasons = [...new Set([...reasons, ...dom.reasons])];
-  }
-  if (onDevice && typeof onDevice.score === "number") {
+  if (onDevice && typeof onDevice.score === "number" && onDevice.score >= LOCAL_IMAGE_MIN_SCORE) {
     score = Math.max(score, onDevice.score);
-    reasons = [...new Set([...reasons, onDeviceReason(onDevice)])];
-  }
-  const backendBlocked = Boolean(imgResult.providerBlocked);
-
-  if (item) {
-    item.score = score;
-    item.reasons = reasons;
-    if (dom && dom.providerBlocked) {
-      item.provider = dom.provider;
-      item.providerBlocked = true;
-    }
-    if (backendBlocked) {
-      item.provider = imgResult.provider || item.provider;
-      item.providerBlocked = true;
-    }
-    renderImageVerdict(img, item, showBadges);
-    return item;
+    reasons = [...new Set([...(local ? local.reasons : []), onDeviceReason(onDevice)])];
   }
 
   item = {
@@ -3112,10 +3443,11 @@ const scanImageElement = async (img, showBadges) => {
     score,
     reasons,
     src: imageUrl,
-    width: img.naturalWidth || img.width,
-    height: img.naturalHeight || img.height,
-    provider: dom && dom.provider ? dom.provider : imgResult.provider,
-    providerBlocked: Boolean((dom && dom.providerBlocked) || backendBlocked)
+    ...imageDimensions(img),
+    provider: local && local.provider ? local.provider : undefined,
+    providerBlocked: Boolean(local && local.providerBlocked),
+    onDevice: Boolean(onDevice),
+    localOnly: true
   };
   item = commitImageItem(img, item);
   renderImageVerdict(img, item, showBadges);
@@ -3126,7 +3458,7 @@ const scanImageElement = async (img, showBadges) => {
 // Only images near the screen are sent to the detector. Scrolling loads the
 // rest. This keeps a 100-image search page down to the ~10 actually seen.
 let showInlineBadgesPref = true;
-const IMAGE_QUEUE_CONCURRENCY = 4;
+const IMAGE_QUEUE_CONCURRENCY = 6;
 const imageQueue = [];
 const imageInFlight = new Set();
 let imageScanActive = 0;
@@ -3147,7 +3479,7 @@ const pumpImageQueue = () => {
         try {
           chrome.runtime.sendMessage({
             action: "updateBadge",
-            count: scanResults.images.filter((i) => i.score && i.score >= 55).length
+            count: scanResults.images.filter((i) => i.score && i.score >= imageFlagThreshold()).length
           });
         } catch (e) { /* extension context gone */ }
         pumpImageQueue();
@@ -3156,6 +3488,7 @@ const pumpImageQueue = () => {
 };
 
 const enqueueImageScan = (img) => {
+  if (!extensionEnabled || !isAccountPaying(authState)) return;
   if (!img || imageInFlight.has(img) || !isScannableImage(img)) return;
   imageInFlight.add(img);
   imageQueue.push(img);
@@ -3187,7 +3520,8 @@ let mediaObserver = null;
 let newMediaTimer = null;
 
 const scanNewMedia = () => {
-  if (!extensionEnabled) return;
+  if (!extensionEnabled || !isAccountPaying(authState)) return;
+  scheduleVideoLabelScan();
   const images = collectScannableImages();
   if (!images.length) return;
   // Near-viewport images are queued; the rest wait for a scroll.
@@ -3202,18 +3536,20 @@ const scheduleNewMediaScan = () => {
 const observeNewMedia = () => {
   if (mediaObserver || typeof MutationObserver === "undefined" || !document.body) return;
   mediaObserver = new MutationObserver((mutations) => {
+    let mediaChanged = false;
     for (const m of mutations) {
       if (m.addedNodes && m.addedNodes.length) {
-        scheduleNewMediaScan();
-        return;
-      }
-      // Infinite feeds reuse one <img> node and swap its src: the old verdict
-      // no longer describes the picture on screen, so scan again.
-      if (m.type === "attributes" && m.target && m.target.tagName === "IMG") {
-        scheduleNewMediaScan();
-        return;
+        mediaChanged = true;
+      } else if (m.type === "attributes" && m.target && m.target.tagName === "IMG") {
+        // Infinite feeds reuse one <img> node and swap its src: the old verdict
+        // no longer describes the picture on screen, so scan again.
+        mediaChanged = true;
       }
     }
+    // Posts and videos on X mount late or get re-rendered while scrolling;
+    // check them right away instead of waiting for the slow live-scan tick.
+    scheduleVideoLabelScan();
+    if (mediaChanged) scheduleNewMediaScan();
   });
   mediaObserver.observe(document.body, {
     childList: true,
@@ -3312,7 +3648,9 @@ const rememberAi = (kind, fp, item) => {
       src: item.src,
       snippet: item.snippet,
       provider: item.provider,
-      providerBlocked: item.providerBlocked
+      providerBlocked: item.providerBlocked,
+      label: item.label,
+      storyscope: item.storyscope
     }
   };
   page.updatedAt = Date.now();
@@ -3331,10 +3669,13 @@ const rememberedEntry = (kind, fp) => {
 // removes the whole player, not just the pixels. Badge nodes are reused per
 // player, so a second verdict updates the label instead of stacking badges.
 const videoDomRefs = new WeakMap();
+const videoVerdicts = new WeakMap();
 const renderVideoVerdict = (vid, item) => {
   if (!vid || !item || !(item.score > 0)) return;
   const tier = item.tier || "";
   vid.dataset.rinseVideoScore = String(item.score);
+  vid.dataset.rinseVideoSrc = vid.currentSrc || vid.src || (vid.querySelector("source") ? vid.querySelector("source").src : "");
+  videoVerdicts.set(vid, item);
   markVideoContainer(vid, item.score);
   rememberAi("videos", videoFingerprint(vid), item);
   if (!showInlineBadgesPref) return;
@@ -3359,7 +3700,96 @@ const renderVideoVerdict = (vid, item) => {
   badge.textContent = `AI VIDEO ${item.score}%`;
 };
 
+// Drop everything a previous verdict painted on this video node. Used when a
+// feed reuses the same <video> element for a different clip.
+const resetVideoVerdict = (vid) => {
+  const badge = videoDomRefs.get(vid);
+  if (badge) {
+    try { badge.remove(); } catch (e) { /* detached */ }
+    videoDomRefs.delete(vid);
+  }
+  videoVerdicts.delete(vid);
+  delete vid.dataset.rinseVideoChecked;
+  delete vid.dataset.rinseVideoScore;
+  delete vid.dataset.rinseVideoSrc;
+  const box = vid.closest("figure, picture, [data-testid='tweet'], article");
+  if (box && box !== vid) {
+    box.classList.remove("aegis-image-highlight-ai", "aegis-image-highlight-suspected", "aegis-ai-media-box");
+  }
+};
+
+// Automatic page-declared video label check (no frames, no network). This is
+// what flags a Reel/Short as soon as the platform's own "AI content" label is
+// visible, even though automatic full video scanning stays on-demand.
+const scanVideoLabels = () => {
+  if (!extensionEnabled) return 0;
+  let count = 0;
+  let videos = [];
+  try { videos = Array.from(document.querySelectorAll("video")); } catch (e) { return 0; }
+  for (const vid of videos) {
+    try {
+      if (vid.closest(".aegis-drawer, .aegis-floating-tooltip, .aegis-hud")) continue;
+      const srcNow = vid.currentSrc || vid.src || (vid.querySelector("source") ? vid.querySelector("source").src : "");
+      // The same node now plays a different clip: forget the old verdict.
+      if (vid.dataset.rinseVideoSrc && srcNow && vid.dataset.rinseVideoSrc !== srcNow) {
+        resetVideoVerdict(vid);
+      }
+      // X and other feeds replace the player wrapper while scrolling and drop
+      // the badge. Put back the verdict we already have for this element.
+      const known = videoVerdicts.get(vid);
+      if (known && known.score > 0) {
+        const badge = videoDomRefs.get(vid);
+        if (!badge || !badge.isConnected) {
+          renderVideoVerdict(vid, known);
+          count += 1;
+        }
+      }
+      const labelHit = inspectVideoDOMContext(vid);
+      if (!labelHit || labelHit.score < 90) continue;
+      const existingScore = Number(vid.dataset.rinseVideoScore || 0);
+      const existingBadge = videoDomRefs.get(vid);
+      if (existingScore >= labelHit.score && existingBadge && existingBadge.isConnected) continue;
+      const src = vid.currentSrc || vid.src || (vid.querySelector("source") ? vid.querySelector("source").src : "");
+      const item = {
+        id: "vid-" + Math.random().toString(36).substr(2, 9),
+        score: labelHit.score,
+        reasons: labelHit.reasons,
+        src: src,
+        page_label: true,
+        width: vid.videoWidth || vid.width || 640,
+        height: vid.videoHeight || vid.height || 360
+      };
+      const prev = scanResults.videos.find((i) => i && i.page_label && i.src === item.src);
+      if (prev) Object.assign(prev, item, { id: prev.id });
+      else scanResults.videos.push(item);
+      renderVideoVerdict(vid, item);
+      vid.dataset.rinseVideoChecked = "1";
+      count += 1;
+    } catch (e) { /* detached or malformed player */ }
+  }
+  try { scanResults.stats.videos = Math.max(scanResults.stats.videos || 0, videos.length); } catch (e) {}
+  return count;
+};
+
 // Resolve when the player has decoded data, or when the wait runs out.
+// Debounced trigger for the checks above. X mounts tweets and videos late and
+// re-renders them during scroll, so waiting for the 2 s live tick leaves a
+// video unflagged until the next pass.
+let videoLabelScanTimer = null;
+const scheduleVideoLabelScan = (delay = 250) => {
+  if (!extensionEnabled) return;
+  if (videoLabelScanTimer) return;
+  videoLabelScanTimer = setTimeout(() => {
+    videoLabelScanTimer = null;
+    if (!extensionEnabled || !isAccountPaying(authState)) return;
+    scanVideoLabels();
+  }, delay);
+};
+
+try {
+  window.addEventListener("scroll", () => scheduleVideoLabelScan(300), { passive: true });
+} catch (e) { /* page blocked listeners */ }
+
 const waitForVideoReady = (vid, timeoutMs) => new Promise((resolve) => {
   if (vid.readyState >= 2 && !vid.error) return resolve(true);
   let done = false;
@@ -3452,12 +3882,12 @@ let liveScanTimer = null;
 const needsRestamp = (img, item) => {
   if (!img.isConnected || !item) return false;
   if (item.providerBlocked && !img.classList.contains("aegis-provider-blocked")) return true;
-  if (item.score > 0) {
-    const cls = item.score >= 60 ? "aegis-image-highlight-ai" : "aegis-image-highlight-suspected";
+  if (item.score >= imageFlagThreshold()) {
+    const cls = item.score >= IMAGE_AI_THRESHOLD ? "aegis-image-highlight-ai" : "aegis-image-highlight-suspected";
     if (!img.classList.contains(cls)) return true;
     if (showInlineBadgesPref) {
       const refs = imageDomRefs.get(img);
-      if (!refs || !refs.overlay.isConnected) return true;
+      if (!refs || !refs.overlay || !refs.overlay.isConnected) return true;
     }
     // While "Hide AI Content" is on, the tile wrapper must carry the class
     // too, or a re-rendered card shows the image again.
@@ -3516,6 +3946,7 @@ const checkPageChange = () => {
 
 const liveScanTick = () => {
   if (!extensionEnabled || document.visibilityState === "hidden") return;
+  if (!isAccountPaying(authState)) return;
   checkPageChange();
   // The on-device model gets a fresh budget each tick instead of a hard total
   // cap, so a long-lived page keeps its local checks.
@@ -3523,7 +3954,7 @@ const liveScanTick = () => {
   const now = Date.now();
   const images = collectAllImages();
   for (const img of images) {
-    if (!img || img.tagName !== "IMG") continue;
+    if (!img || (img.tagName !== "IMG" && !isBackgroundImageTarget(img))) continue;
     if (img.closest(".aegis-drawer, .aegis-floating-tooltip, .aegis-hud")) continue;
     const currentUrl = resolveImageUrl(img);
     if (!currentUrl) continue;
@@ -3543,6 +3974,9 @@ const liveScanTick = () => {
     if (!isScannableImage(img)) continue;
     enqueueImageScan(img);
   }
+  // Keep page-declared video labels flagged when the label/player mounts late
+  // or the feed re-renders the post.
+  scanVideoLabels();
   // Keep every red square the same size as its image after a reflow, and
   // forget the ones whose image left the page.
   for (const img of overlaidImages) {
@@ -3591,8 +4025,8 @@ const performPageScan = async (options = { text: true, images: true, videos: tru
     return scanResults;
   }
 
-  // A signed-in RINSE account is required. Without one the extension does
-  // nothing on the page — no metadata triage, no badges, no hiding.
+  // A signed-in RINSE account on a paid plan is required. Without one the
+  // extension does nothing on the page — no metadata triage, no badges, no hiding.
   const auth = await getAuthState();
   if (!auth.signedIn) {
     scanResults = {
@@ -3610,6 +4044,33 @@ const performPageScan = async (options = { text: true, images: true, videos: tru
       }
     };
     document.querySelectorAll(".aegis-badge, .aegis-image-overlay-text, .aegis-ai-overlay").forEach(e => e.remove());
+    document.body.classList.remove("aegis-hide-ai-active");
+    try {
+      chrome.runtime.sendMessage({ action: "updateBadge", count: 0 });
+    } catch (e) {
+      // Extension context gone
+    }
+    return scanResults;
+  }
+  if (!isAccountPaying(auth)) {
+    scanResults = {
+      text: [],
+      images: [],
+      videos: [],
+      score: 100,
+      scannedAt: null,
+      notPaying: true,
+      vibecoded: {
+        isVibecoded: false,
+        reasons: [],
+        hasPurpleGradient: false,
+        hasBubbleHeader: false
+      }
+    };
+    document.querySelectorAll(".aegis-badge, .aegis-image-overlay-text, .aegis-ai-overlay").forEach(e => e.remove());
+    document.querySelectorAll(".aegis-highlight-ai, .aegis-highlight-suspected, .aegis-image-highlight-ai, .aegis-image-highlight-suspected").forEach(e => {
+      e.classList.remove("aegis-highlight-ai", "aegis-highlight-suspected", "aegis-image-highlight-ai", "aegis-image-highlight-suspected");
+    });
     document.body.classList.remove("aegis-hide-ai-active");
     try {
       chrome.runtime.sendMessage({ action: "updateBadge", count: 0 });
@@ -3721,7 +4182,7 @@ const performPageScan = async (options = { text: true, images: true, videos: tru
     });
   }
 
-  // Text Scanner
+  // Text Scanner — StoryScope narrative-feature detector on the backend.
   if (options.text) {
     const textNodes = [];
     const elements = document.querySelectorAll("p, blockquote, article, li, span, h1, h2, h3");
@@ -3730,72 +4191,78 @@ const performPageScan = async (options = { text: true, images: true, videos: tru
       if (el.closest("header") || el.closest("footer") || el.closest("nav") || el.closest(".aegis-drawer") || el.classList.contains("aegis-badge") || el.closest(".aegis-floating-tooltip")) {
         return;
       }
+      // Skip outer containers when a scanned descendant holds the text, so
+      // each passage is sent to StoryScope once instead of once per wrapper.
+      if (el.querySelector("p, blockquote, article, li, h1, h2, h3")) return;
 
       const text = el.innerText || el.textContent;
-      if (text && text.trim().length > 60) {
+      if (text && text.trim().length >= STORYSCOPE_MIN_CHARS) {
         textNodes.push({ element: el, text: text });
       }
     });
 
-    for (const node of textNodes) {
+    // Bound the number of StoryScope requests per page pass.
+    const nodesToScan = textNodes.slice(0, 40);
+    let textBackendFailed = false;
+    const scanOneNode = async (node) => {
       scannedCount++;
-      // Text flagged by an earlier scan of this page is re-marked at once.
       const remembered = rememberedEntry("text", textFingerprint(node.text));
       if (remembered) {
-        const memItem = { ...remembered.item, id: "text-mem" };
-        scanResults.text.push(memItem);
-        node.element.classList.add(memItem.score >= 60 ? "aegis-highlight-ai" : "aegis-highlight-suspected");
-        if (showBadges) {
-          const memBadge = document.createElement("span");
-          memBadge.className = `aegis-badge ${memItem.score >= 60 ? "aegis-badge-ai" : "aegis-badge-suspected"}`;
-          memBadge.textContent = `AI ${memItem.score}%`;
-          memBadge.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openDiagnosticDrawer(memItem, "text");
-          });
-          node.element.prepend(memBadge);
-        }
-        continue;
+        return { node, item: { ...remembered.item, id: "text-mem" }, remembered: true };
       }
-      const result = analyzeTextHeuristics(node.text);
-      if (result) {
-        flaggedCount++;
-        const id = "text-" + Math.random().toString(36).substr(2, 9);
-        const item = {
-          id: id,
-          score: result.score,
-          reasons: result.reasons,
-          snippet: result.text,
-          tagName: node.element.tagName.toLowerCase()
-        };
+      if (textBackendFailed) return null;
+      const result = await analyzeTextWithStoryScope(node.text);
+      if (result.status !== "success") {
+        // Stop after the first transport failure instead of firing 40 timeouts.
+        if (!/too short|needs at least/i.test((result.reasons || []).join(" "))) textBackendFailed = true;
+        return null;
+      }
+      if (!(result.score >= 50)) return null;
+      const item = {
+        id: "text-" + Math.random().toString(36).substr(2, 9),
+        score: result.score,
+        label: result.label,
+        reasons: result.reasons,
+        storyscope: result.storyscope,
+        snippet: node.text.trim().slice(0, 150),
+        tagName: node.element.tagName.toLowerCase()
+      };
+      return { node, item, remembered: false };
+    };
 
+    const outcomes = await mapLimit(nodesToScan, 2, scanOneNode);
+    for (const outcome of outcomes) {
+      if (!outcome || !outcome.item) continue;
+      const { node, item, remembered } = outcome;
+      if (outcome.item.id === "text-mem") {
+        scanResults.text.push(item);
+        node.element.classList.add(item.score >= 60 ? "aegis-highlight-ai" : "aegis-highlight-suspected");
+      } else {
+        flaggedCount++;
         scanResults.text.push(item);
         rememberAi("text", textFingerprint(node.text), item);
-
-        node.element.classList.add(result.score >= 60 ? "aegis-highlight-ai" : "aegis-highlight-suspected");
-
-        if (showBadges) {
-          const badge = document.createElement("span");
-          badge.className = `aegis-badge ${result.score >= 60 ? "aegis-badge-ai" : "aegis-badge-suspected"}`;
-          badge.textContent = `AI ${result.score}%`;
-          badge.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openDiagnosticDrawer(item, "text");
-          });
-          node.element.prepend(badge);
-        }
+        node.element.classList.add(item.score >= 60 ? "aegis-highlight-ai" : "aegis-highlight-suspected");
+      }
+      if (showBadges) {
+        const badge = document.createElement("span");
+        badge.className = `aegis-badge ${item.score >= 60 ? "aegis-badge-ai" : "aegis-badge-suspected"}`;
+        badge.textContent = `AI ${item.score}%`;
+        badge.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openDiagnosticDrawer(item, "text");
+        });
+        node.element.prepend(badge);
       }
     }
   }
 
-  // Image Scanner - triage first, then the detector for what is left.
-  // Page-declared AI labels are marked and hidden without a network call.
-  // Images near the screen are scanned now; the rest wait for a scroll, so a
-  // 100-image Google Images page sends ~10 requests instead of 100.
+  // Image Scanner - local only. Page labels, file markers, and the on-device
+  // pixel model score every image. No website, HF, or localhost request.
   if (options.images) {
    try {
     showInlineBadgesPref = showBadges;
     const images = collectScannableImages();
+    localImageScansLeft = Math.max(localImageScansLeft, images.length);
     scannedCount += images.length;
     scanResults.stats.images = images.length;
     const inViewport = (img) => {
@@ -3809,19 +4276,28 @@ const performPageScan = async (options = { text: true, images: true, videos: tru
     const visible = [];
     const later = [];
     images.forEach((img) => (inViewport(img) ? visible : later).push(img));
-    await mapLimit(visible, IMAGE_QUEUE_CONCURRENCY, async (img) => {
+    // Scan every image now, starting with the ones on screen. Earlier versions
+    // only scanned the first screen and left the rest waiting for a scroll, so
+    // a 50-image results page reported about 20 findings.
+    await mapLimit([...visible, ...later], IMAGE_QUEUE_CONCURRENCY, async (img) => {
       const item = await scanImageElement(img, showBadges);
-      if (item && item.score > 0) flaggedCount++;
+      if (item && item.score >= imageFlagThreshold()) flaggedCount++;
     });
-    observeImagesForScan(later);
     scanResults.stats.imageErrors = scanResults.images.filter((i) => i.unscanned).length;
    } catch (imgErr) {
      console.warn("RINSE image pass failed:", imgErr && imgErr.message);
    }
   }
 
-  // Video Scanner
+  // Page-declared AI labels on videos (e.g. Instagram's "AI content" line)
+  // are detected automatically, without reading frames or calling the backend.
   if (options.videos) {
+    scanVideoLabels();
+  }
+
+  // Video Scanner - automatic page scans skip videos. Videos are scanned only
+  // on demand with Alt/Option + pointer, which calls the HF Space directly.
+  if (options.videos && options.videoBackendScan === true) {
    try {
     const videos = Array.from(document.querySelectorAll("video, iframe"));
     scanResults.stats.videos = videos.length;
@@ -4164,7 +4640,7 @@ const performPageScan = async (options = { text: true, images: true, videos: tru
 
   // Keep watching for lazy-loaded media (scroll on Google Images, infinite
   // feeds on X/Instagram) so new content is scanned too.
-  if (options.images) observeNewMedia();
+  if (options.images || options.videos) observeNewMedia();
 
   try {
     chrome.runtime.sendMessage({ action: "updateBadge", count: flaggedCount });
@@ -4268,6 +4744,67 @@ const openDiagnosticDrawer = (item, type) => {
   diagCard.appendChild(diagTitle);
   diagCard.appendChild(ul);
   content.appendChild(diagCard);
+
+  if (type === "text" && item.storyscope) {
+    const ss = item.storyscope || {};
+    const ssCard = document.createElement("div");
+    ssCard.className = "aegis-card";
+    const ssTitle = document.createElement("div");
+    ssTitle.className = "aegis-log-title";
+    ssTitle.textContent = "StoryScope Narrative Analysis";
+    ssCard.appendChild(ssTitle);
+
+    const meta = document.createElement("div");
+    meta.style.cssText = "font-size: 12px; color: #94A3B8; line-height: 1.6; margin-bottom: 8px;";
+    const metaParts = [];
+    if (item.label) metaParts.push(`Verdict: ${item.label}`);
+    if (ss.mode) metaParts.push(`Engine: ${ss.mode}`);
+    if (typeof ss.features_extracted === "number" && typeof ss.features_total === "number") {
+      metaParts.push(`Features: ${ss.features_extracted}/${ss.features_total}`);
+    }
+    if (ss.feature_source) metaParts.push(ss.feature_source);
+    meta.textContent = metaParts.join(" · ");
+    if (metaParts.length) ssCard.appendChild(meta);
+
+    if (Array.isArray(ss.top_tells) && ss.top_tells.length) {
+      const tellsTitle = document.createElement("div");
+      tellsTitle.style.cssText = "font-size: 12px; font-weight: 700; color: #E2E8F0; margin: 10px 0 4px;";
+      tellsTitle.textContent = "Strongest AI tells";
+      ssCard.appendChild(tellsTitle);
+      const tellsList = document.createElement("ul");
+      tellsList.style.cssText = "padding-left: 18px; margin: 0; font-size: 12px; line-height: 1.5; color: #CBD5E1;";
+      ss.top_tells.slice(0, 5).forEach((t) => {
+        const li = document.createElement("li");
+        li.textContent = `${t.feature || "feature"} = ${t.value || "n/a"} (${t.dimension || "narrative"})`;
+        tellsList.appendChild(li);
+      });
+      ssCard.appendChild(tellsList);
+    }
+
+    if (Array.isArray(ss.dimensions) && ss.dimensions.length) {
+      const dimTitle = document.createElement("div");
+      dimTitle.style.cssText = "font-size: 12px; font-weight: 700; color: #E2E8F0; margin: 10px 0 4px;";
+      dimTitle.textContent = "Narrative dimensions leaning AI";
+      ssCard.appendChild(dimTitle);
+      const dimList = document.createElement("ul");
+      dimList.style.cssText = "padding-left: 18px; margin: 0; font-size: 12px; line-height: 1.5; color: #CBD5E1;";
+      ss.dimensions.slice(0, 5).forEach((d) => {
+        const li = document.createElement("li");
+        const assoc = typeof d.mean_assoc_ai === "number" ? ` (${d.mean_assoc_ai >= 0 ? "+" : ""}${d.mean_assoc_ai.toFixed(3)})` : "";
+        li.textContent = `${d.name || d.key || "dimension"}${assoc}`;
+        dimList.appendChild(li);
+      });
+      ssCard.appendChild(dimList);
+    }
+
+    if (Array.isArray(ss.warnings) && ss.warnings.length) {
+      const warn = document.createElement("div");
+      warn.style.cssText = "font-size: 11px; color: #94A3B8; line-height: 1.45; margin-top: 10px; font-style: italic;";
+      warn.textContent = ss.warnings.join(" ");
+      ssCard.appendChild(warn);
+    }
+    content.appendChild(ssCard);
+  }
 
   if (type === "text") {
     const snippetCard = document.createElement("div");
@@ -4653,6 +5190,37 @@ const triggerDeepScanAnimation = (callback) => {
 
 // Runtime messages from background context menus or popup dashboard
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === "webFetchAccount") {
+    if (!isRinseAppHost()) {
+      sendResponse({ status: "error", error: "Not on the RINSE website." });
+      return true;
+    }
+    fetchWebAccount().then((account) => sendResponse({ status: "success", data: account }));
+    return true;
+  }
+
+  if (request.action === "webScan") {
+    if (!isRinseAppHost()) {
+      sendResponse({ ok: false, status: 403, data: { error: "Not on the RINSE website." } });
+      return true;
+    }
+    fetch("/api/scan", {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request.body || {})
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        sendResponse({ ok: res.ok, status: res.status, data });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, status: 0, data: { error: (err && err.message) || "The RINSE website did not answer." } });
+      });
+    return true;
+  }
+
   if (request.action === "getPageStatus") {
     if (scanResults.scannedAt) {
       sendResponse({ status: "success", data: scanResults });
@@ -4702,7 +5270,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     // Context Menu Trigger: analyze selected text segment. Requires the same
     // signed-in account as every other scan.
-    getAuthState().then((auth) => {
+    getAuthState().then(async (auth) => {
       if (!auth.signedIn) {
         injectStyles();
         showDiagnosticFloatingTooltip({
@@ -4714,16 +5282,47 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ status: "unauthorized" });
         return;
       }
+      if (!isAccountPaying(auth)) {
+        injectStyles();
+        showDiagnosticFloatingTooltip({
+          score: null,
+          reasons: ["RINSE scanning needs a paid plan. Upgrade your account on the RINSE website."],
+          title: "SCAN BLOCKED — PAID PLAN REQUIRED",
+          details: "Free accounts cannot use extension scanning."
+        }, mouseX, mouseY);
+        sendResponse({ status: "plan_required" });
+        return;
+      }
       const textSegment = request.text || "";
       if (textSegment.trim().length > 0) {
         injectStyles();
-        const results = analyzeTextHeuristics(textSegment);
-        showDiagnosticFloatingTooltip({
-          score: results ? results.score : 10,
-          reasons: results ? results.reasons : ["Selection analyzed clean of AI-generated keywords and cadences."],
-          title: "SELECTED TEXT AUDIT",
-          details: `Segment length: ${textSegment.length} characters`
-        }, mouseX, mouseY);
+        showFloatingScannerTooltip("Analyzing narrative structure with StoryScope...", mouseX, mouseY);
+        const result = await analyzeTextWithStoryScope(textSegment);
+        if (result.status === "success") {
+          showDiagnosticFloatingTooltip({
+            score: result.score,
+            reasons: result.reasons.slice(0, 5),
+            title: "SELECTED TEXT AUDIT — STORYSCOPE",
+            details: `Segment length: ${textSegment.length} characters | ${result.storyscope.mode || "heuristic"} engine`
+          }, mouseX, mouseY);
+          const drawerItem = {
+            id: "text-" + Math.random().toString(36).substr(2, 9),
+            score: result.score,
+            label: result.label,
+            reasons: result.reasons,
+            storyscope: result.storyscope,
+            snippet: textSegment.trim().slice(0, 300),
+            tagName: "selection"
+          };
+          openDiagnosticDrawer(drawerItem, "text");
+        } else {
+          showDiagnosticFloatingTooltip({
+            score: null,
+            reasons: result.reasons,
+            title: "SELECTED TEXT AUDIT — NOT SCANNED",
+            details: `Segment length: ${textSegment.length} characters`
+          }, mouseX, mouseY);
+        }
       }
       sendResponse({ status: "success" });
     });
@@ -4754,25 +5353,52 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ status: "unauthorized" });
         return;
       }
+      if (!isAccountPaying(auth)) {
+        injectStyles();
+        showDiagnosticFloatingTooltip({
+          score: null,
+          reasons: ["RINSE scanning needs a paid plan. Upgrade your account on the RINSE website."],
+          title: "SCAN BLOCKED — PAID PLAN REQUIRED",
+          details: "Free accounts cannot use extension scanning."
+        }, mouseX, mouseY);
+        sendResponse({ status: "plan_required" });
+        return;
+      }
       if (imageUrl) {
         injectStyles();
-        inspectImageMetadata(imageUrl).then(meta => {
-        if (meta && meta.score === null) {
+        (async () => {
+          let score = 8;
+          let reasons = ["Local image scan found no AI markers or strong signals."];
+          const detector = localImageDetector();
+          const existing = Array.from(document.querySelectorAll("img")).find((el) => resolveImageUrl(el) === imageUrl);
+          if (existing) {
+            localImageScansLeft = Math.max(localImageScansLeft, 1);
+            const item = await scanImageElement(existing, false);
+            if (item && typeof item.score === "number") {
+              score = item.score;
+              reasons = item.reasons || reasons;
+            }
+          } else if (detector) {
+            const bytes = await requestLocalImageBytes(imageUrl);
+            if (bytes && bytes.marker && bytes.marker.hit) {
+              score = 99;
+              reasons = [bytes.marker.reason || "AI watermark marker found."];
+            } else if (bytes) {
+              const el = await loadImageFromDataUrl(bytes.dataUrl);
+              const result = el ? detector.scoreImage(el) : null;
+              if (result && !result.tainted && typeof result.score === "number") {
+                score = Math.max(8, result.score);
+                reasons = [onDeviceReason(result)];
+              }
+            }
+          }
           showDiagnosticFloatingTooltip({
-            score: 0,
-            reasons: meta.reasons,
-            title: "SELECTED IMAGE AUDIT — OFFLINE",
-            details: "Detection backend not connected. No local scan is performed."
-          }, mouseX, mouseY);
-        } else {
-          showDiagnosticFloatingTooltip({
-            score: meta ? meta.score : 8,
-            reasons: meta ? meta.reasons : ["Backend scan complete: no AI forensics flagged by the server."],
-            title: "SELECTED IMAGE AUDIT",
+            score,
+            reasons,
+            title: "SELECTED IMAGE AUDIT — LOCAL",
             details: `Source: ${imageUrl.substring(0, 30)}...`
           }, mouseX, mouseY);
-        }
-        });
+        })();
       }
       sendResponse({ status: "success" });
     });
@@ -4807,7 +5433,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   else if (request.action === "authChanged") {
     authState = { ...(request.auth || {}), checkedAt: Date.now() };
-    if (!authState.signedIn) {
+    if (!isAccountPaying(authState)) {
       scanResults.scannedAt = null;
       document.querySelectorAll(".aegis-badge, .aegis-image-overlay-text, .aegis-ai-overlay").forEach(e => e.remove());
       document.querySelectorAll(".aegis-highlight-ai, .aegis-highlight-suspected, .aegis-image-highlight-ai, .aegis-image-highlight-suspected").forEach(e => {
@@ -4818,7 +5444,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     } else if (!scanResults.scannedAt) {
       performPageScan().catch(() => {});
     }
-    if (authState.signedIn) startLiveScan(); else stopLiveScan();
+    if (isAccountPaying(authState)) startLiveScan(); else stopLiveScan();
     sendResponse({ status: "success" });
   }
 
@@ -4888,6 +5514,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 // Initialize on page load
 try {
+  startWebSessionBridge();
   chrome.storage.local.get(["settings", "extensionEnabled"], (result) => {
     const settings = result.settings;
     const enableText = settings ? settings.enableTextScan : true;

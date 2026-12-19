@@ -730,6 +730,26 @@ def fuse_ensemble_verdict(
         elif strongest >= 70:
             raw_score = max(raw_score, 56.0 + (strongest - 70) * 0.6)
 
+    # Image: the dataset-trained classifier (render / photoreal head) is the
+    # main vote for AI images and search thumbnails. Frequency, SPAI and
+    # CNNSpot are blind to stylized art and thumbnails, and their low readings
+    # were pulling a confident learned score (>= 70, i.e. >= ~85% probability)
+    # back below 60 (e.g. learned 72 -> fused 57). Trust the trained model at
+    # 70+: keep its score as a floor. A signed camera C2PA manifest still wins.
+    # Small avatars/profile pictures are heavily compressed and the learned
+    # head can read them as renders. Only trust its floor on normal-size media.
+    image_min_side = (extra_data or {}).get("image_min_side")
+    learned_val = layers.get("learned")
+    if (
+        not is_video
+        and learned_val is not None
+        and learned_val >= 70
+        and (image_min_side is None or image_min_side >= 224)
+        and not authenticity_override
+        and weights_floor is None
+    ):
+        raw_score = max(raw_score, float(min(learned_val, 95)))
+
     # Image: strong pixel-forensics render signature (server.py
     # _pixel_forensics_img). The 3/3 saturated and 4/4 muted-band signatures
     # are STRUCTURAL color-structure evidence, not a statistical classifier:
@@ -746,8 +766,21 @@ def fuse_ensemble_verdict(
     # entirely when a confirmed camera C2PA manifest says otherwise. Image
     # path only - video escalation stays governed by the temporal guards.
     pf_strong = bool((extra_data or {}).get("pf_strong"))
+    # A strong color-structure signature alone also fires on saturated real
+    # photos (flowers, food, gifts). Require one independent layer to agree
+    # (the trained model, frequency or SPAI) before trusting the floor.
+    independent_support = max(
+        [
+            float(v)
+            for k, v in available.items()
+            if k in ("frequency", "spai", "learned", "metadata", "c2pa", "synthid")
+            and v is not None
+        ]
+        or [0.0]
+    )
     if (
         pf_strong
+        and independent_support >= 55
         and not is_video
         and not authenticity_override
         and weights_floor is None
