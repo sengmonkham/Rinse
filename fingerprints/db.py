@@ -7,7 +7,7 @@ dhash values are byte-compatible with server.py's legacy _dhash.
 """
 
 FINGERPRINT_DB_VERSION = 1
-FINGERPRINT_DB_BUILD = '2026-09-27T06:50:11Z'
+FINGERPRINT_DB_BUILD = '2026-12-19T11:32:49Z'
 
 # Each entry: character, label, ref, variant, dhash, phash, ahash.
 # phash/ahash are None for legacy seeds (no source file to rehash).
@@ -416,5 +416,59 @@ FINGERPRINTS = [
         "dhash": 0xebb64d4d33171616,
         "phash": 0x577d7fd670082882,
         "ahash": 0x800000007e7e7c3c,
+    },
+    {
+        "character": 'adobe-hummingbird',
+        "label": 'Adobe AI-generated hummingbird (AP / Economic Times article image)',
+        "ref": 'hummingbird-adobe-ap.jpg',
+        "variant": 'full',
+        "dhash": 0xa184dededd93264,
+        "phash": 0x6dcd823699b21c63,
+        "ahash": 0xf7f3d9db8b93e7cf,
+    },
+    {
+        "character": 'adobe-hummingbird',
+        "label": 'Adobe AI-generated hummingbird (AP / Economic Times article image)',
+        "ref": 'hummingbird-adobe-ap.jpg',
+        "variant": 'crop1',
+        "dhash": 0x3a96c64ce62c9439,
+        "phash": 0x4bdae64ae04cf01e,
+        "ahash": 0xf43d9d59c9593163,
+    },
+    {
+        "character": 'adobe-hummingbird',
+        "label": 'Adobe AI-generated hummingbird (AP / Economic Times article image)',
+        "ref": 'hummingbird-adobe-ap.jpg',
+        "variant": 'crop2',
+        "dhash": 0x27979e4f67c7c71b,
+        "phash": 0x569382b120f86b3f,
+        "ahash": 0x7e3eb8dc0e9cdc34,
+    },
+    {
+        "character": 'pixabay-ai-generated-8925260',
+        "label": 'Pixabay AI-generated image (ID 8925260)',
+        "ref": 'pixabay-ai-generated-8925260-1280.jpg',
+        "variant": 'full',
+        "dhash": 0x20273b2933712933,
+        "phash": 0x210a5b695e652e57,
+        "ahash": 0x7f7f7666e36326,
+    },
+    {
+        "character": 'pixabay-ai-generated-8925260',
+        "label": 'Pixabay AI-generated image (ID 8925260)',
+        "ref": 'pixabay-ai-generated-8925260-1280.jpg',
+        "variant": 'crop1',
+        "dhash": 0x6968dcd4d972f0e4,
+        "phash": 0x6881d1d4ce5b92ce,
+        "ahash": 0xffcbf1c183c0c080,
+    },
+    {
+        "character": 'pixabay-ai-generated-8925260',
+        "label": 'Pixabay AI-generated image (ID 8925260)',
+        "ref": 'pixabay-ai-generated-8925260-1280.jpg',
+        "variant": 'crop2',
+        "dhash": 0xef5bdbf23c38f1f1,
+        "phash": 0x64d8b8a90b3fcc8c,
+        "ahash": 0xfcfefe80717183c0,
     },
 ]

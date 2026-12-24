@@ -591,6 +591,51 @@
       "shortcode": "DeqTgBEhvAu",
       "url": "https://www.instagram.com/p/DeqTgBEhvAu/",
       "note": "user-supplied: AI hyper-realistic (Higgsfield-style photoreal video)"
+    },
+    {
+      "id": "ig-Dg9S4WtTUbm",
+      "label": "ai",
+      "kind": "video",
+      "source": "instagram",
+      "shortcode": "Dg9S4WtTUbm",
+      "url": "https://www.instagram.com/p/Dg9S4WtTUbm/",
+      "note": "user-supplied 2026-12-24: Higgsfield latest video model (AI)"
+    },
+    {
+      "id": "ig-Dg7udVRiRA3",
+      "label": "ai",
+      "kind": "video",
+      "source": "instagram",
+      "shortcode": "Dg7udVRiRA3",
+      "url": "https://www.instagram.com/p/Dg7udVRiRA3/",
+      "note": "user-supplied 2026-12-24: Higgsfield latest video model (AI)"
+    },
+    {
+      "id": "ig-Dg-vSGIPkjY",
+      "label": "ai",
+      "kind": "video",
+      "source": "instagram",
+      "shortcode": "Dg-vSGIPkjY",
+      "url": "https://www.instagram.com/p/Dg-vSGIPkjY/",
+      "note": "user-supplied 2026-12-24: Higgsfield latest video model (AI)"
+    },
+    {
+      "id": "ig-Dg_SBcZx7Ea",
+      "label": "ai",
+      "kind": "video",
+      "source": "instagram",
+      "shortcode": "Dg_SBcZx7Ea",
+      "url": "https://www.instagram.com/p/Dg_SBcZx7Ea/",
+      "note": "user-supplied 2026-12-24: Higgsfield latest video model (AI)"
+    },
+    {
+      "id": "ig-DhAM9EZC0zH",
+      "label": "ai",
+      "kind": "video",
+      "source": "instagram",
+      "shortcode": "DhAM9EZC0zH",
+      "url": "https://www.instagram.com/p/DhAM9EZC0zH/",
+      "note": "user-supplied 2026-12-24: Higgsfield latest video model (AI; anime-style with AIGC watermark)"
     }
   ]
 }

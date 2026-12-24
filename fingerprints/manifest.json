@@ -97,6 +97,22 @@
       "ai_generated": true,
       "status": "pending",
       "notes": "Needs canonical views."
+    },
+    {
+      "id": "adobe-hummingbird",
+      "label": "Adobe AI-generated hummingbird (AP / Economic Times article image)",
+      "family": "known-ai-images",
+      "ai_generated": true,
+      "status": "active",
+      "notes": "Canonical reference: Economic Times photo 103850685 (Adobe via AP)."
+    },
+    {
+      "id": "pixabay-ai-generated-8925260",
+      "label": "Pixabay AI-generated image (ID 8925260)",
+      "family": "known-ai-images",
+      "ai_generated": true,
+      "status": "active",
+      "notes": "Canonical reference: pixabay.com photo ai-generated-8925260_1280.jpg."
     }
   ]
 }

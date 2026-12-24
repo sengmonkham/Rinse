@@ -96,6 +96,14 @@ def main() -> int:
     from forensics import spai
     from forensics.learned_image import analyze_learned_image
 
+    if not callable(fuse_ensemble_verdict):
+        print(
+            "This repository does not include the private score-fusion engine. "
+            "eval_image_dataset needs it; set RINSE_SCORING_ENGINE to a private "
+            "scorer or run this script in the hosted deployment."
+        )
+        return 1
+
     rows = []
     t0 = time.time()
     for i, e in enumerate(entries, 1):

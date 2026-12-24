@@ -84,3 +84,11 @@ docs/
 
 # Local HF Space API keys (never commit)
 deploy/.space_keys.local
+
+# Local Hugging Face model cache used for offline DINOv2 / embedding runs
+.hf_home/
+
+# Private deployment code (score fusion engine). Injected into the hosted
+# Space package by scripts/build_space_package.py; never shipped in the public
+# repository. Local owners can also point RINSE_SCORING_ENGINE at a copy.
+private/

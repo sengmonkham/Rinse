@@ -463,7 +463,7 @@ function postScanViaWebSession(settings, mode, payload, timeoutMs = 180000) {
             rememberScanUsage(data);
           }
           const err = new Error((data && data.error) || `Scan failed (HTTP ${status}).`);
-          err.quota = Boolean(data && (data.code === "quota_exceeded" || data.code === "plan_required"));
+          err.quota = Boolean(data && (data.code === "quota_exceeded" || data.code === "plan_required" || data.code === "paywall_required"));
           err.status = status;
           if (err.quota) {
             quotaBlockedUntil = Date.now() + 10 * 60_000;
@@ -1356,29 +1356,44 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (pickStr(ctx.page_url, 500)) body.page_url = pickStr(ctx.page_url, 500);
       if (pickStr(ctx.page_context, 1500)) body.page_context = pickStr(ctx.page_context, 1500);
 
-      // Alt/Option + pointer image scan: call the HF Space directly. There is no
-      // website call and no account/usage request in this path.
+      // Cloud scans go through the RINSE web app, which checks the plan and
+      // meters the scan before it calls the HF Space. Local mode keeps the
+      // direct detector path for development.
+      const isLocal = resolveBackendBaseUrl(settings) === LOCAL_API_URL;
+      const postPredict = async (rawPayload) => {
+        if (isLocal) {
+          const data = await postToBackend(settings, "/predict", rawPayload, 150000);
+          return verdictResponse(data, imgUrl);
+        }
+        const data = await postScanViaWeb(settings, "image", imageScanPayload(rawPayload), 150000);
+        return verdictResponse(data, imgUrl);
+      };
       (async () => {
         let lastErr = null;
-        const postPredict = async (payload) => {
-          const data = await postToHfDirect(settings, "/predict", payload, 150000);
-          return verdictResponse(data, imgUrl);
+        // Stop at a plan/quota refusal: retrying would not change the answer.
+        const refused = (err) => Boolean(err && (err.quota || err.unauthorized));
+        const fail = (err) => {
+          sendResponse({
+            status: "error",
+            found: false,
+            connected: true,
+            url: imgUrl,
+            error: err && err.message ? err.message : "Image analysis request failed."
+          });
         };
         // Relay the bytes from the browser first when the page URL is a normal
         // http(s) image. Some CDNs reject a server-side download while the
-        // browser already has the image. The same bytes are checked for AI
-        // watermark/C2PA markers first: a marker hit is a finished verdict.
+        // browser already has the image.
         if (!imgUrl.startsWith("data:")) {
           const relay = await relayImage(imgUrl);
-          if (relay && relay.marker && relay.marker.hit) {
-            sendResponse(markerVerdictResponse(relay.marker, imgUrl));
-            return;
-          }
           if (relay) {
+            const relayed = { ...body, image_base64: relay.dataUrl };
+            delete relayed.image_url;
             try {
-              sendResponse(await postPredict({ image_base64: relay.dataUrl, ...body }));
+              sendResponse(await postPredict(relayed));
               return;
             } catch (err) {
+              if (refused(err)) { fail(err); return; }
               lastErr = err;
             }
           }
@@ -1389,13 +1404,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         } catch (err) {
           lastErr = err;
         }
-        sendResponse({
-          status: "error",
-          found: false,
-          connected: true,
-          url: imgUrl,
-          error: lastErr && lastErr.message ? lastErr.message : "HF image analysis request failed."
-        });
+        fail(lastErr);
       })();
     });
     return true; // Keep message channel open for async response
@@ -1429,8 +1438,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           isFinite(request.videoDurationSeconds) && request.videoDurationSeconds > 0) {
         payload.video_duration_seconds = request.videoDurationSeconds;
       }
-      // Video scans are on-demand only: call the HF Space directly.
-      const analysis = postToHfDirect(settings, "/predict/video/deep", payload, 180000);
+      // Cloud videos go through the RINSE web app so plan usage is counted.
+      const scanPayload = {
+        framesBase64: frames,
+        ...(payload.frame_interval_seconds !== undefined ? { frameIntervalSeconds: payload.frame_interval_seconds } : {}),
+        ...(payload.video_source ? { videoSource: payload.video_source } : {}),
+        ...(payload.video_duration_seconds !== undefined ? { videoDurationSeconds: payload.video_duration_seconds } : {})
+      };
+      const isLocal = resolveBackendBaseUrl(settings) === LOCAL_API_URL;
+      const analysis = (isLocal
+        ? postToBackend(settings, "/predict/video/deep", payload, 180000)
+        : postScanViaWeb(settings, "video", scanPayload, 180000));
       analysis
         .then((data) => {
           sendResponse(verdictResponse(data, request.url));
@@ -1463,8 +1481,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (pickStr(ctx.page_title, 200)) payload.page_title = pickStr(ctx.page_title, 200);
       if (pickStr(ctx.page_url, 500)) payload.page_url = pickStr(ctx.page_url, 500);
       if (pickStr(ctx.page_context, 1500)) payload.page_context = pickStr(ctx.page_context, 1500);
-      // Video URL scans are on-demand only: call the HF Space directly.
-      const analysis = postToHfDirect(settings, "/predict/video/deep", payload, 180000);
+      // Cloud video URLs go through the RINSE web app so plan usage is counted.
+      const scanPayload = {
+        videoUrl: request.url,
+        ...(payload.source_caption ? { sourceCaption: payload.source_caption } : {}),
+        ...(payload.page_title ? { pageTitle: payload.page_title } : {}),
+        ...(payload.page_url ? { pageUrl: payload.page_url } : {}),
+        ...(payload.page_context ? { pageContext: payload.page_context } : {})
+      };
+      const isLocal = resolveBackendBaseUrl(settings) === LOCAL_API_URL;
+      const analysis = (isLocal
+        ? postToBackend(settings, "/predict/video/deep", payload, 180000)
+        : postScanViaWeb(settings, "video", scanPayload, 180000));
       analysis
         .then((data) => {
           sendResponse(verdictResponse(data, request.url));

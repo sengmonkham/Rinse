@@ -403,7 +403,7 @@ export default function Popup() {
         <div style={{ fontSize: '10px', textAlign: 'right', lineHeight: 1.45 }}>
           Page images and text: local
           <br />
-          Alt + pointer image/video: HF Space
+          Alt + pointer image/video: RINSE scan
         </div>
       </div>
 

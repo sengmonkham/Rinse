@@ -78,6 +78,36 @@ def main() -> int:
             shutil.copy2(src, dst)
             print(f"copied file {src_name} -> {dst_name}")
 
+    # Overlay the private deployment code. The public repository deliberately
+    # omits the score-fusion engine; the hosted Space needs it. Any private
+    # files staged here are the source of truth for scoring behaviour, so a
+    # fresh public checkout cannot compute a final score but a deployment can.
+    private_root = ROOT / "private"
+    overlaid = 0
+    if private_root.is_dir():
+        for src in sorted(private_root.rglob("*")):
+            if not src.is_file() or "__pycache__" in src.parts or src.suffix == ".pyc":
+                continue
+            rel = src.relative_to(private_root)
+            if rel.parts and rel.parts[0] == "tests":
+                continue
+            dst = STAGE / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            overlaid += 1
+        print(f"overlaid {overlaid} private file(s) from private/")
+    else:
+        print("WARNING: private/ not found - the staged Space would have no score engine")
+
+    scoring = STAGE / "forensics" / "voter.py"
+    if not scoring.exists():
+        print(
+            "ERROR: scoring engine missing from staged package. Refusing to build "
+            "a score-less deployment; keep private/forensics/voter.py in place."
+        )
+        return 1
+    print("injected private scoring engine -> forensics/voter.py")
+
     # Bake the weights detectzoo would download at boot. A missing local copy
     # is a warning, not a failure: the Space then downloads them at startup
     # exactly as before (and the DEPLOY.md verification step catches it when

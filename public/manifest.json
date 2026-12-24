@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RINSE - Remove Inauthentic Noise",
   "version": "1.0.0",
-  "description": "RINSE (Remove Inauthentic Noise) — Real-time AI detector for web text, images, and video content. Scans websites and displays confidence scores.",
+  "description": "RINSE — real-time AI detector for web text, images, and video. Scans pages and shows confidence scores.",
   "permissions": [
     "activeTab",
     "storage",
@@ -29,7 +29,17 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "rinse@getrinse.tech",
-      "strict_min_version": "121.0"
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "authenticationInfo",
+          "websiteActivity",
+          "websiteContent"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   },
   "content_scripts": [

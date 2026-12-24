@@ -1357,7 +1357,7 @@ from forensics import (
     analyze_neural_and_heatmap,
     analyze_video_temporal_coherence,
     analyze_pixel_temporal_frequency,
-    fuse_ensemble_verdict,
+    fuse_ensemble_verdict as _imported_fuse_ensemble_verdict,
 )
 from forensics.d3 import analyze_second_order_dynamics
 from forensics import spai
@@ -1370,6 +1370,73 @@ from forensics import capture_origin as _capture_origin
 from forensics import camera_physics as _camera_physics
 from forensics import embedding_consistency as _embedding
 from storyscope import dna_detect
+
+
+# The final score/tier fusion engine is not shipped in this repository. A
+# hosted deployment injects it (or a local owner sets RINSE_SCORING_ENGINE to
+# their private copy). Without it every endpoint still runs every layer and
+# returns each layer's rating/reasons, but no combined score or tier is made.
+_SCORING_ENGINE_AVAILABLE = callable(_imported_fuse_ensemble_verdict)
+_FINAL_SCORE_KEYS = (
+    "score", "probability", "repair_score", "label", "tier", "confidence",
+    "short_label",
+)
+
+
+def _layer_report_verdict(layers, layer_reasons, is_video=False, extra_data=None):
+    layers = layers or {}
+    layer_reasons = layer_reasons or {}
+    ratings = {}
+    reasons = []
+    for key, value in layers.items():
+        layer_rs = list(layer_reasons.get(key) or [])
+        ratings[key] = {"score": value, "reasons": layer_rs}
+        reasons.extend(layer_rs)
+    out = {
+        "score": None,
+        "tier": None,
+        "confidence": None,
+        "label": None,
+        "short_label": "Layer ratings only",
+        "mode": "layer_report",
+        "final_score_available": False,
+        "layer_ratings": ratings,
+        "breakdown": {k: v for k, v in layers.items() if v is not None},
+        "reasons": reasons,
+        "note": (
+            "This repository does not include the final score fusion engine. "
+            "Individual layer ratings are shown; no combined score or tier is computed."
+        ),
+    }
+    if extra_data:
+        out.update(extra_data)
+    return out
+
+
+def _layer_only_result(result):
+    """Strip final score/label fields from a pre-computed result in public installs."""
+    if _SCORING_ENGINE_AVAILABLE or not isinstance(result, dict):
+        return result
+    out = dict(result)
+    for key in _FINAL_SCORE_KEYS:
+        out.pop(key, None)
+    out["score"] = None
+    out["final_score_available"] = False
+    out["note"] = (
+        "This repository does not include the final score fusion engine. "
+        "Individual layer/feature ratings are shown; no combined score is computed."
+    )
+    return out
+
+
+def fuse_ensemble_verdict(layers, layer_reasons, is_video=False, extra_data=None):
+    if _SCORING_ENGINE_AVAILABLE and _imported_fuse_ensemble_verdict is not None:
+        return _imported_fuse_ensemble_verdict(
+            layers, layer_reasons, is_video=is_video, extra_data=extra_data
+        )
+    return _layer_report_verdict(
+        layers, layer_reasons, is_video=is_video, extra_data=extra_data
+    )
 
 
 def _decode_frames_from_base64(frames_b64, cap: int = 30):
@@ -2788,7 +2855,10 @@ def _load_audio_bytes(data: dict):
 
 def _run_audio_deep(raw_bytes: bytes):
     """Full voice pipeline on resolved bytes; returns (verdict, status)."""
-    return _voice.analyze_voice(raw_bytes), 200
+    verdict = _voice.analyze_voice(raw_bytes)
+    if not _SCORING_ENGINE_AVAILABLE:
+        verdict = _layer_only_result(verdict)
+    return verdict, 200
 
 
 def _cached_audio_deep(raw_bytes: bytes, data: dict):
@@ -3465,6 +3535,7 @@ def predict_storyscope():
         result = storyscope_detect(text, max_chars=int(max_chars), mode=mode)
         print(f"StoryScope[{mode}]: text={len(text)} chars -> score={result['score']} "
               f"({result['label']}), features={result['features_extracted']}/{result['features_total']}")
+        result = _layer_only_result(result)
         _record_scan(
             "text", "text/storyscope", result, 200,
             excerpt=text, content=text, started=started,
@@ -3496,6 +3567,7 @@ def predict_text_dna():
     started = time.time()
     try:
         result = dna_detect.detect(text)
+        result = _layer_only_result(result)
         _record_scan(
             "text", "text/dna", result, 200,
             excerpt=text, content=text, started=started,
@@ -3508,6 +3580,7 @@ def predict_text_dna():
             "label": "Inconclusive",
             "reasons": [f"DNA-DetectLLM analysis failed: {e}"],
         }
+        failure = _layer_only_result(failure)
         # A failed detector still answered a request; log it as a 500 so
         # outages are visible in the same table as the verdicts.
         _record_scan(

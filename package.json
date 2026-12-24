@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/patch-extension-bundle.mjs",
+    "build:store": "bash scripts/build-store-package.sh",
     "lint": "eslint .",
     "preview": "vite preview"
   },

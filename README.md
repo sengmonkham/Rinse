@@ -31,8 +31,8 @@ Video needs `ffmpeg` on `PATH` (`pip install -U yt-dlp` as well for social links
 | --- | --- | --- |
 | `/health`, `/v1/health` | GET | Server identity, uptime, engine mode, `detectzoo_loaded`, `auth_required`, active layers |
 | `/predict/image/fast` | POST | Cheap image path (<100 ms): SynthID, C2PA, AI-metadata, frequency forensics |
-| `/predict/image/deep`, `/predict`, `/v1/predict` | POST | Full image fusion: every spatial layer + the dataset-trained heads |
-| `/predict/video/deep` | POST | Full video fusion: spatial + temporal + pixel-wise temporal frequency + audio axis |
+| `/predict/image/deep`, `/predict`, `/v1/predict` | POST | All image layers + the dataset-trained heads; fused to a final score when the private scorer is present |
+| `/predict/video/deep` | POST | Spatial + temporal + pixel-wise temporal frequency + audio axis; fused to a final score when the private scorer is present |
 | `/predict/audio/deep` | POST | Voice / synthetic-speech detection (`{"audio_base64": "..."}` or `{"audio_url": "..."}`; audio **or video** file) |
 | `/predict/storyscope` | POST | Narrative-structure AI-fiction detection (`{"text": "..."}`) |
 | `/predict/text/dna` | POST | DNA-DetectLLM zero-shot AI-text detection (`{"text": "..."}`) |
@@ -50,7 +50,7 @@ curl -s -X POST http://localhost:5001/predict/image/deep \
 
 ## Reading a verdict
 
-Every media verdict carries the same shape:
+On a scored deployment (the hosted server with the private engine present), every media verdict carries the same shape:
 
 ```json
 {
@@ -75,7 +75,26 @@ Every media verdict carries the same shape:
 | 35–54 | `INCONCLUSIVE` | Nothing decisive either way |
 | < 35 | `AUTHENTIC_HUMAN` | No AI evidence. On video this additionally requires the temporal layers to have actually run |
 
-A few rules keep the top band honest: temporal evidence from a 128 px thumbnail can never reach `SYNTHETIC_AI` (cap 79), a photoreal-vs-real classifier reading (an overlapping problem) is capped at `SUSPICIOUS`, and a video with no temporal vote reads `INCONCLUSIVE` rather than `AUTHENTIC_HUMAN` no matter how clean the spatial layers look.
+A few rules keep the top band honest: temporal evidence from a 128 px thumbnail alone can never reach `SYNTHETIC_AI` (cap 79), a photoreal-vs-real classifier reading (an overlapping problem) is capped at `SUSPICIOUS`, and a video with no temporal vote reads `INCONCLUSIVE` rather than `AUTHENTIC_HUMAN` no matter how clean the spatial layers look. A video can pass the cap when a non-camera signal (native-resolution embedding consistency or real provenance) fires: 85–94 on its own, and up to 99 when independent video evidence agrees. Spatial layers that are blind to photoreal video no longer drag that verdict down.
+
+In a public checkout without the private fusion engine, the response keeps the layer evidence but has no final score:
+
+```json
+{
+  "score": null,
+  "tier": null,
+  "confidence": null,
+  "final_score_available": false,
+  "mode": "layer_report",
+  "breakdown": {"frequency": 35, "neural": 5, "spai": 20},
+  "layer_ratings": {
+    "frequency": {"score": 35, "reasons": ["..."]},
+    "neural": {"score": 5, "reasons": ["..."]},
+    "spai": {"score": 20, "reasons": ["..."]}
+  },
+  "reasons": ["..."]
+}
+```
 
 ## Worked example: one real photograph, one synthetic image
 
