@@ -650,8 +650,8 @@ The README sample images are tracked at the repo root (real: `animals_1.jpg`; sy
 
 RINSE is **source-available**, not open source: the code is published so it can be read, audited, modified and run, but not so it can be resold.
 
-- **You may** use it in production for your own scans — personal, internal, or organizational — and run it on hardware you control.
-- **You may not** host it for others, ship it inside a product you sell, resell or sublicense it, or run it behind a commercial API.
+- **You may** use it in production solely for your own individual, personal use, and run it on hardware you control.
+- **You may not** use it for or on behalf of an organization or business (including internal organizational use), host it for others, ship it inside a product you sell, resell or sublicense it, or run it behind a commercial API.
 - Each released version converts to the **Apache License 2.0** four years after its release.
 
 This is the [Business Source License 1.1](LICENSE) with an Additional Use Grant that spells out the distinction. A commercial licence is available on request: support@getrinse.tech. The name and logo are governed separately — see [`TRADEMARK.md`](TRADEMARK.md).
